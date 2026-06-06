@@ -1,7 +1,7 @@
 
 import { Body, Controller, Post, HttpCode, HttpStatus, Get, UseGuards } from '@nestjs/common';
 import { AuthService } from './auth.service';
-import { SignInDto, SignUpDto, VerifyOtpDto } from './auth.dto';
+import { SignInDto, SignUpDto, VerifyOtpDto, ProviderAuthDto } from './auth.dto';
 import { AuthGuard } from './auth.guard';
 import { RolesGuard } from './roles.guard';
 import { Roles } from './roles.decorator';
@@ -26,6 +26,12 @@ export class AuthController {
     @Post('verify-otp')
     verifyOtp(@Body() VerifyOtpDto: VerifyOtpDto) {
         return this.authService.verifyOtp(VerifyOtpDto);
+    }
+
+    @HttpCode(HttpStatus.OK)
+    @Post('provider')
+    providerAuth(@Body() providerAuthDto: ProviderAuthDto) {
+        return this.authService.providerAuth(providerAuthDto);
     }
 
     @UseGuards(AuthGuard, RolesGuard)

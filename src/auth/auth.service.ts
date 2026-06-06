@@ -4,7 +4,7 @@ import * as bcrypt from 'bcrypt';
 import { randomInt } from 'crypto';
 import { MailService } from 'src/mailer/mail.service';
 import { JwtService } from '@nestjs/jwt';
-import { SignInDto, SignUpDto, VerifyOtpDto } from './auth.dto';
+import { SignInDto, SignUpDto, VerifyOtpDto, ProviderAuthDto } from './auth.dto';
 import { UserDocument } from 'src/users/users.schema';
 
 @Injectable()
@@ -87,8 +87,22 @@ export class AuthService {
 
             return this.issueToken(user, false);
         }
-
         throw new UnauthorizedException('Invalid or expired OTP');
+    }
+
+    async providerAuth(providerAuthDto: ProviderAuthDto): Promise<any> {
+        const { email, firstName, lastName } = providerAuthDto;
+
+        const user = await this.usersService.findOne(email);
+        if (user) {
+            return this.issueToken(user, false);
+        }
+
+        const newUser = await this.usersService.create(email, firstName, lastName);
+        newUser.isVerified = true;
+        await newUser.save();
+
+        return this.issueToken(newUser, true);
     }
 
     private async issueToken(
