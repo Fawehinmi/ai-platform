@@ -1,0 +1,189 @@
+import {
+    BadRequestException,
+    Injectable,
+    Logger,
+    NotFoundException,
+} from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model, Types } from 'mongoose';
+import OpenAI from 'openai';
+import { ConfigService } from '@nestjs/config';
+import { z } from 'zod';
+import {
+    PlacementQuestion,
+    PlacementQuestionDocument,
+    QuestionType,
+    GradingStrategy,
+} from './placement-question.schema';
+import {
+    CreatePlacementQuestionDto,
+    GenerateQuestionsDto,
+    UpdatePlacementQuestionDto,
+} from './placement-questions.dto';
+import { LearnerLevelsService } from '../learner-levels/learner-levels.service';
+
+// ─── Zod schema for validating OpenAI response ────────────────────────────────
+const QuestionOptionZod = z.object({
+    id: z.string(),
+    text: z.string(),
+    isCorrect: z.boolean().optional().default(false),
+});
+
+const PlacementQuestionZod = z.object({
+    questionText: z.string().min(5),
+    questionType: z.enum(['multiple_choice', 'fill_in_the_gap']),
+    options: z.array(QuestionOptionZod).optional().default([]),
+    correctAnswer: z.string().optional(),
+    gradingStrategy: z
+        .enum(['exact', 'fuzzy', 'ai'])
+        .optional()
+        .default('exact'),
+    explanation: z.string().optional(),
+    difficultyEstimate: z.number().min(1).max(5).optional().default(3),
+});
+
+const GeneratedQuestionsZod = z.array(PlacementQuestionZod);
+
+@Injectable()
+export class PlacementQuestionsService {
+    private readonly logger = new Logger(PlacementQuestionsService.name);
+    private readonly openai: OpenAI;
+
+    constructor(
+        @InjectModel(PlacementQuestion.name)
+        private readonly questionModel: Model<PlacementQuestionDocument>,
+        private readonly levelsService: LearnerLevelsService,
+        private readonly configService: ConfigService,
+    ) {
+        this.openai = new OpenAI({
+            apiKey: this.configService.get<string>('openai.apiKey'),
+        });
+    }
+
+    async findByLevel(levelId: string): Promise<PlacementQuestionDocument[]> {
+        return this.questionModel
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            .find({ levelId: new Types.ObjectId(levelId) } as any)
+            .sort({ createdAt: -1 })
+            .exec();
+    }
+
+    async findOne(id: string): Promise<PlacementQuestionDocument> {
+        const q = await this.questionModel.findById(id).exec();
+        if (!q) throw new NotFoundException(`Question ${id} not found`);
+        return q;
+    }
+
+    async create(dto: CreatePlacementQuestionDto): Promise<PlacementQuestionDocument> {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return this.questionModel.create({
+            ...dto,
+            levelId: new Types.ObjectId(dto.levelId),
+        } as any);
+    }
+
+    async update(
+        id: string,
+        dto: UpdatePlacementQuestionDto,
+    ): Promise<PlacementQuestionDocument> {
+        const q = await this.questionModel
+            .findByIdAndUpdate(id, { $set: dto }, { new: true, runValidators: true })
+            .exec();
+        if (!q) throw new NotFoundException(`Question ${id} not found`);
+        return q;
+    }
+
+    async remove(id: string): Promise<void> {
+        const result = await this.questionModel.findByIdAndDelete(id).exec();
+        if (!result) throw new NotFoundException(`Question ${id} not found`);
+    }
+
+    async activate(id: string): Promise<PlacementQuestionDocument> {
+        return this.update(id, { isActive: true });
+    }
+
+    async deactivate(id: string): Promise<PlacementQuestionDocument> {
+        return this.update(id, { isActive: false });
+    }
+
+    async generate(dto: GenerateQuestionsDto): Promise<PlacementQuestionDocument[]> {
+        const { levelId, count, questionTypes } = dto;
+
+        // Fetch level for context
+        const level = await this.levelsService.findOne(levelId);
+
+        const typesDescription = questionTypes
+            .map((t) =>
+                t === QuestionType.MULTIPLE_CHOICE
+                    ? 'multiple_choice (with 4 options, exactly one isCorrect: true)'
+                    : 'fill_in_the_gap (with correctAnswer string and gradingStrategy)',
+            )
+            .join(' and ');
+
+        const prompt = `You are an expert AI/ML curriculum designer for an online learning platform called AIWIZ LMS.
+
+Level: "${level.name}"
+Level Description: "${level.description}"
+
+Task: Generate exactly ${count} placement test question(s) to assess whether a learner is ready to start learning at this level. Questions must test PREREQUISITE KNOWLEDGE, not teach new content.
+
+Question type(s) to generate: ${typesDescription}
+
+Return ONLY a valid JSON array (no markdown, no extra text) with exactly ${count} objects.
+
+Each object must follow this shape:
+- questionText: string (the question)
+- questionType: "multiple_choice" | "fill_in_the_gap"
+- options: array of { id: string, text: string, isCorrect: boolean } — ONLY for multiple_choice, use ids like "a", "b", "c", "d" with exactly one isCorrect: true
+- correctAnswer: string — ONLY for fill_in_the_gap
+- gradingStrategy: "exact" | "fuzzy" | "ai" — ONLY for fill_in_the_gap
+- explanation: string (brief explanation shown after answering)
+- difficultyEstimate: number 1–5
+
+Mix question types proportionally if multiple types requested.`;
+
+        let rawJson: string;
+        try {
+            const completion = await this.openai.chat.completions.create({
+                model: 'gpt-4o-mini',
+                messages: [{ role: 'user', content: prompt }],
+                temperature: 0.7,
+                response_format: { type: 'json_object' },
+            });
+            // gpt-4o-mini with json_object wraps in an object; unwrap if needed
+            const raw = completion.choices[0]?.message?.content ?? '[]';
+            // Try to extract an array — model may wrap it as {"questions": [...]}
+            const parsed = JSON.parse(raw);
+            rawJson = Array.isArray(parsed)
+                ? raw
+                : JSON.stringify(
+                      parsed.questions ?? parsed[Object.keys(parsed)[0]] ?? [],
+                  );
+        } catch (err) {
+            this.logger.error('OpenAI API error', err);
+            throw new BadRequestException('Failed to generate questions from OpenAI');
+        }
+
+        // Validate with Zod
+        let validated: z.infer<typeof GeneratedQuestionsZod>;
+        try {
+            validated = GeneratedQuestionsZod.parse(JSON.parse(rawJson));
+        } catch (err) {
+            this.logger.error('Zod validation failed', err);
+            throw new BadRequestException(
+                'AI returned malformed question data. Please try again.',
+            );
+        }
+
+        // Persist with isActive: false
+        const saved = await this.questionModel.insertMany(
+            validated.map((q) => ({
+                ...q,
+                levelId: new Types.ObjectId(levelId),
+                isActive: false,
+            })),
+        );
+
+        return saved as unknown as PlacementQuestionDocument[];
+    }
+}

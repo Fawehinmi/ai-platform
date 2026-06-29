@@ -7,6 +7,8 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
+import { LearnerLevelsModule } from './learner-levels/learner-levels.module';
+import { PlacementQuestionsModule } from './placement-questions/placement-questions.module';
 import configuration from './config/configuration';
 
 @Module({
@@ -30,8 +32,10 @@ import configuration from './config/configuration';
     }),
     AuthModule,
     UsersModule,
+    LearnerLevelsModule,
+    PlacementQuestionsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
 })
-export class AppModule { }
+export class AppModule { }
