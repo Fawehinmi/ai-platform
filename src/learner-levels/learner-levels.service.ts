@@ -15,6 +15,10 @@ export class LearnerLevelsService {
         return this.levelModel.find().sort({ order: 1 }).exec();
     }
 
+    async findAllActive(): Promise<LearnerLevelDocument[]> {
+        return this.levelModel.find({ isActive: true }).sort({ order: 1 }).exec();
+    }
+
     async findOne(id: string): Promise<LearnerLevelDocument> {
         const level = await this.levelModel.findById(id).exec();
         if (!level) throw new NotFoundException(`LearnerLevel ${id} not found`);

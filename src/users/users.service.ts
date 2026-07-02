@@ -70,4 +70,12 @@ export class UsersService implements OnApplicationBootstrap {
     async deleteUnverified(email: string): Promise<any> {
         return this.unverifiedUserModel.deleteOne({ email }).exec();
     }
+
+    async updateUserLevel(userId: string, levelId: string): Promise<UserDocument | null> {
+        return this.userModel.findByIdAndUpdate(
+            userId,
+            { levelId, onboardingCompleted: true },
+            { new: true }
+        ).exec();
+    }
 }

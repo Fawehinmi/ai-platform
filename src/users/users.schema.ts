@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument } from 'mongoose';
+import { HydratedDocument, Types } from 'mongoose';
 
 export type UserDocument = HydratedDocument<User>;
 
@@ -31,6 +31,12 @@ export class User {
 
     @Prop({ default: true })
     isActive: boolean;
+
+    @Prop({ type: Types.ObjectId, ref: 'LearnerLevel' })
+    levelId?: Types.ObjectId;
+
+    @Prop({ default: false })
+    onboardingCompleted: boolean;
 
     @Prop()
     lastLogin: Date;

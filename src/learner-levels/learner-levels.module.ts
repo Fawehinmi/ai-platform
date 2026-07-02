@@ -3,6 +3,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { LearnerLevel, LearnerLevelSchema } from './learner-level.schema';
 import { LearnerLevelsService } from './learner-levels.service';
 import { LearnerLevelsController } from './learner-levels.controller';
+import { PublicLearnerLevelsController } from './learner-levels-public.controller';
 
 @Module({
     imports: [
@@ -11,7 +12,7 @@ import { LearnerLevelsController } from './learner-levels.controller';
         ]),
     ],
     providers: [LearnerLevelsService],
-    controllers: [LearnerLevelsController],
+    controllers: [LearnerLevelsController, PublicLearnerLevelsController],
     exports: [LearnerLevelsService],
 })
 export class LearnerLevelsModule {}

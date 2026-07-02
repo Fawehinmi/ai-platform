@@ -109,7 +109,12 @@ export class AuthService {
         user: UserDocument,
         newUser: boolean,
     ): Promise<{ access_token: string; newUser: boolean }> {
-        const payload = { sub: user._id, email: user.email, role: user.role };
+        const payload = { 
+            sub: user._id, 
+            email: user.email, 
+            role: user.role,
+            onboardingCompleted: user.onboardingCompleted,
+        };
         return {
             access_token: await this.jwtService.signAsync(payload),
             newUser,

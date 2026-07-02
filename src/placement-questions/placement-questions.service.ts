@@ -21,6 +21,8 @@ import {
     UpdatePlacementQuestionDto,
 } from './placement-questions.dto';
 import { LearnerLevelsService } from '../learner-levels/learner-levels.service';
+import { UsersService } from '../users/users.service';
+import { EvaluateTestDto } from './learner-test.dto';
 
 // ─── Zod schema for validating OpenAI response ────────────────────────────────
 const QuestionOptionZod = z.object({
@@ -54,6 +56,7 @@ export class PlacementQuestionsService {
         private readonly questionModel: Model<PlacementQuestionDocument>,
         private readonly levelsService: LearnerLevelsService,
         private readonly configService: ConfigService,
+        private readonly usersService: UsersService,
     ) {
         this.openai = new OpenAI({
             apiKey: this.configService.get<string>('openai.apiKey'),
@@ -185,5 +188,68 @@ Mix question types proportionally if multiple types requested.`;
         );
 
         return saved as unknown as PlacementQuestionDocument[];
+    }
+
+    async getLearnerTest(levelId: string) {
+        // Fetch up to 5 random active questions for this level
+        const questions = await this.questionModel.aggregate([
+            { $match: { levelId: new Types.ObjectId(levelId), isActive: true } },
+            { $sample: { size: 5 } },
+            { 
+                $project: { 
+                    correctAnswer: 0, 
+                    'options.isCorrect': 0, 
+                    explanation: 0 
+                } 
+            }
+        ]).exec();
+
+        return questions;
+    }
+
+    async evaluateLearnerTest(userId: string, dto: EvaluateTestDto) {
+        let score = 0;
+        const total = dto.answers.length;
+        
+        for (const ans of dto.answers) {
+            const q = await this.questionModel.findById(ans.questionId).exec();
+            if (!q) continue;
+
+            if (q.questionType === QuestionType.MULTIPLE_CHOICE) {
+                const correctOpt = q.options.find(o => o.isCorrect);
+                if (correctOpt && correctOpt.id === ans.answer) {
+                    score++;
+                }
+            } else if (q.questionType === QuestionType.FILL_IN_THE_GAP) {
+                if (q.correctAnswer && q.correctAnswer.toLowerCase().trim() === ans.answer.toLowerCase().trim()) {
+                    score++;
+                }
+            }
+        }
+
+        const percentage = total > 0 ? (score / total) * 100 : 0;
+        let assignedLevelId = dto.levelId;
+
+        // Threshold is 60%. If below, fallback to lower level
+        if (percentage < 60) {
+            const targetLevel = await this.levelsService.findOne(dto.levelId);
+            if (targetLevel) {
+                const allLevels = await this.levelsService.findAll();
+                const idx = allLevels.findIndex(l => l._id.toString() === dto.levelId);
+                if (idx > 0) {
+                    assignedLevelId = allLevels[idx - 1]._id.toString();
+                }
+            }
+        }
+
+        await this.usersService.updateUserLevel(userId, assignedLevelId);
+
+        return {
+            score,
+            total,
+            percentage,
+            passed: percentage >= 60,
+            assignedLevelId,
+        };
     }
 }
