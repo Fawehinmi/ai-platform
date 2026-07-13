@@ -9,6 +9,10 @@ import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { LearnerLevelsModule } from './learner-levels/learner-levels.module';
 import { PlacementQuestionsModule } from './placement-questions/placement-questions.module';
+import { CoursesModule } from './courses/courses.module';
+import { SectionsModule } from './sections/sections.module';
+import { LessonsModule } from './lessons/lessons.module';
+import { AssessmentsModule } from './assessments/assessments.module';
 import configuration from './config/configuration';
 
 @Module({
@@ -34,6 +38,10 @@ import configuration from './config/configuration';
     UsersModule,
     LearnerLevelsModule,
     PlacementQuestionsModule,
+    CoursesModule,
+    SectionsModule,
+    LessonsModule,
+    AssessmentsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
