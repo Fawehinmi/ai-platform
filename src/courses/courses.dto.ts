@@ -30,6 +30,11 @@ export class CreateCourseDto {
     @Min(1)
     @IsOptional()
     order?: number;
+
+    @IsNumber()
+    @Min(0)
+    @IsOptional()
+    price?: number;
 }
 
 export class UpdateCourseDto {
@@ -53,6 +58,11 @@ export class UpdateCourseDto {
     @Min(1)
     @IsOptional()
     order?: number;
+
+    @IsNumber()
+    @Min(0)
+    @IsOptional()
+    price?: number;
 
     @IsBoolean()
     @IsOptional()

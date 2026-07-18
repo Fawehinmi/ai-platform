@@ -6,6 +6,7 @@ import { Lesson, LessonSchema } from '../lessons/lesson.schema';
 import { Assessment, AssessmentSchema } from '../assessments/assessment.schema';
 import { CoursesService } from './courses.service';
 import { CoursesController } from './courses.controller';
+import { StudentCoursesController } from './student-courses.controller';
 import { LearnerLevelsModule } from '../learner-levels/learner-levels.module';
 
 @Module({
@@ -19,7 +20,7 @@ import { LearnerLevelsModule } from '../learner-levels/learner-levels.module';
         LearnerLevelsModule,
     ],
     providers: [CoursesService],
-    controllers: [CoursesController],
+    controllers: [CoursesController, StudentCoursesController],
     exports: [CoursesService],
 })
 export class CoursesModule {}

@@ -20,6 +20,9 @@ export class Course {
     @Prop({ required: true, default: 1 })
     order: number;
 
+    @Prop({ default: 0 })
+    price: number;
+
     @Prop({ default: false })
     isPublished: boolean;
 }

@@ -28,7 +28,7 @@ const MB = 1024 * 1024;
 @Roles(UserRole.ADMIN)
 @Controller('admin')
 export class LessonsController {
-    constructor(private readonly lessonsService: LessonsService) {}
+    constructor(private readonly lessonsService: LessonsService) { }
 
     // GET /admin/sections/:sectionId/lessons
     @Get('sections/:sectionId/lessons')

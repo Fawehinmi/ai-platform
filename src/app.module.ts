@@ -13,6 +13,8 @@ import { CoursesModule } from './courses/courses.module';
 import { SectionsModule } from './sections/sections.module';
 import { LessonsModule } from './lessons/lessons.module';
 import { AssessmentsModule } from './assessments/assessments.module';
+import { EnrollmentsModule } from './enrollments/enrollments.module';
+import { PaymentsModule } from './payments/payments.module';
 import configuration from './config/configuration';
 
 @Module({
@@ -42,8 +44,10 @@ import configuration from './config/configuration';
     SectionsModule,
     LessonsModule,
     AssessmentsModule,
+    EnrollmentsModule,
+    PaymentsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
 })
-export class AppModule { }
+export class AppModule { }

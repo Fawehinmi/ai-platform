@@ -5,6 +5,7 @@ import { Lesson, LessonSchema } from '../lessons/lesson.schema';
 import { Assessment, AssessmentSchema } from '../assessments/assessment.schema';
 import { SectionsService } from './sections.service';
 import { SectionsController } from './sections.controller';
+import { StudentSectionsController } from './student-sections.controller';
 
 @Module({
     imports: [
@@ -15,7 +16,7 @@ import { SectionsController } from './sections.controller';
         ]),
     ],
     providers: [SectionsService],
-    controllers: [SectionsController],
+    controllers: [SectionsController, StudentSectionsController],
     exports: [SectionsService],
 })
 export class SectionsModule {}

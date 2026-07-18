@@ -3,7 +3,9 @@ import {
     Injectable,
     NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
+import { v2 as cloudinary } from 'cloudinary';
 import { Model, Types } from 'mongoose';
 import { Course, CourseDocument } from './course.schema';
 import { Section } from '../sections/section.schema';
@@ -20,7 +22,14 @@ export class CoursesService {
         @InjectModel(Lesson.name) private readonly lessonModel: Model<any>,
         @InjectModel(Assessment.name) private readonly assessmentModel: Model<any>,
         private readonly levelsService: LearnerLevelsService,
-    ) {}
+        private readonly configService: ConfigService,
+    ) {
+        cloudinary.config({
+            cloud_name: this.configService.get<string>('cloudinary.cloudName'),
+            api_key: this.configService.get<string>('cloudinary.apiKey'),
+            api_secret: this.configService.get<string>('cloudinary.apiSecret'),
+        });
+    }
 
     async findAll(levelId?: string): Promise<CourseDocument[]> {
         const filter: Record<string, any> = {};
@@ -43,6 +52,30 @@ export class CoursesService {
             .populate('levelId', 'name')
             .exec();
         if (!course) throw new NotFoundException(`Course ${id} not found`);
+        return course;
+    }
+
+    async findPublished(levelId?: string): Promise<CourseDocument[]> {
+        const filter: Record<string, any> = { isPublished: true };
+        if (levelId) {
+            if (!Types.ObjectId.isValid(levelId)) {
+                throw new BadRequestException('Invalid levelId');
+            }
+            filter.levelId = new Types.ObjectId(levelId) as any;
+        }
+        return this.courseModel
+            .find(filter)
+            .populate('levelId', 'name')
+            .sort({ order: 1 })
+            .exec();
+    }
+
+    async findOnePublished(id: string): Promise<CourseDocument> {
+        const course = await this.courseModel
+            .findOne({ _id: new Types.ObjectId(id), isPublished: true })
+            .populate('levelId', 'name')
+            .exec();
+        if (!course) throw new NotFoundException(`Course ${id} not found or not published`);
         return course;
     }
 
@@ -110,5 +143,34 @@ export class CoursesService {
             },
         }));
         await this.courseModel.bulkWrite(bulkOps as any);
+    }
+
+    async uploadThumbnail(
+        courseId: string,
+        file: Express.Multer.File,
+    ): Promise<CourseDocument> {
+        const course = await this.courseModel.findById(courseId).exec();
+        if (!course) throw new NotFoundException(`Course ${courseId} not found`);
+
+        const uploadResult = await new Promise<any>((resolve, reject) => {
+            const uploadStream = cloudinary.uploader.upload_stream(
+                {
+                    resource_type: 'image',
+                    folder: `aiwiz/courses/${courseId}`,
+                },
+                (error, result) => {
+                    if (error) return reject(error);
+                    resolve(result);
+                },
+            );
+            uploadStream.end(file.buffer);
+        });
+
+        const updated = await this.courseModel
+            .findByIdAndUpdate(courseId, { $set: { thumbnail: uploadResult.secure_url } }, { new: true })
+            .populate('levelId', 'name')
+            .exec();
+            
+        return updated as any;
     }
 }

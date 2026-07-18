@@ -1,0 +1,24 @@
+import { Module } from '@nestjs/common';
+import { MongooseModule } from '@nestjs/mongoose';
+import { Enrollment, EnrollmentSchema } from './enrollment.schema';
+import { EnrollmentsService } from './enrollments.service';
+import { EnrollmentsController, EnrollmentsWebhookController } from './enrollments.controller';
+import { Course, CourseSchema } from '../courses/course.schema';
+import { Lesson, LessonSchema } from '../lessons/lesson.schema';
+import { PaymentsModule } from '../payments/payments.module';
+
+@Module({
+    imports: [
+        MongooseModule.forFeature([
+            { name: Enrollment.name, schema: EnrollmentSchema },
+            { name: Course.name, schema: CourseSchema },
+            { name: Lesson.name, schema: LessonSchema },
+        ]),
+        PaymentsModule,
+    ],
+    providers: [EnrollmentsService],
+    controllers: [EnrollmentsController, EnrollmentsWebhookController],
+    exports: [EnrollmentsService],
+})
+export class EnrollmentsModule {}
+

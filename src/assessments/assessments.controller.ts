@@ -9,6 +9,7 @@ import {
     Patch,
     Post,
     UseGuards,
+    NotFoundException,
 } from '@nestjs/common';
 import { AssessmentsService } from './assessments.service';
 import { CreateAssessmentDto, UpdateAssessmentDto, AddQuestionsDto } from './assessments.dto';
@@ -37,8 +38,10 @@ export class AssessmentsController {
     // GET /admin/lessons/:lessonId/assessment
     @Get('lessons/:lessonId/assessment')
     @HttpCode(HttpStatus.OK)
-    findByLesson(@Param('lessonId') lessonId: string) {
-        return this.assessmentsService.findByLesson(lessonId);
+    async findByLesson(@Param('lessonId') lessonId: string) {
+        const assessment = await this.assessmentsService.findByLesson(lessonId);
+        if (!assessment) throw new NotFoundException(`Assessment for lesson ${lessonId} not found`);
+        return assessment;
     }
 
     // PATCH /admin/assessments/:assessmentId

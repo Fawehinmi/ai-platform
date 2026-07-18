@@ -10,7 +10,12 @@ import {
     Post,
     Query,
     UseGuards,
+    UploadedFile,
+    UseInterceptors,
+    BadRequestException,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import { CoursesService } from './courses.service';
 import { CreateCourseDto, UpdateCourseDto, ReorderCoursesDto } from './courses.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
@@ -64,5 +69,27 @@ export class CoursesController {
     @HttpCode(HttpStatus.OK)
     togglePublish(@Param('courseId') courseId: string) {
         return this.coursesService.togglePublish(courseId);
+    }
+
+    @Post(':courseId/thumbnail')
+    @HttpCode(HttpStatus.OK)
+    @UseInterceptors(
+        FileInterceptor('file', {
+            storage: memoryStorage(),
+            limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
+        }),
+    )
+    async uploadThumbnail(
+        @Param('courseId') courseId: string,
+        @UploadedFile() file: Express.Multer.File,
+    ) {
+        if (!file) throw new BadRequestException('No file provided');
+        
+        // rudimentary check for image type
+        if (!file.mimetype.startsWith('image/')) {
+            throw new BadRequestException('File must be an image');
+        }
+
+        return this.coursesService.uploadThumbnail(courseId, file);
     }
 }

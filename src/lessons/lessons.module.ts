@@ -4,6 +4,7 @@ import { Lesson, LessonSchema } from './lesson.schema';
 import { Assessment, AssessmentSchema } from '../assessments/assessment.schema';
 import { LessonsService } from './lessons.service';
 import { LessonsController } from './lessons.controller';
+import { StudentLessonsController, StudentLessonDetailsController } from './student-lessons.controller';
 
 @Module({
     imports: [
@@ -13,7 +14,7 @@ import { LessonsController } from './lessons.controller';
         ]),
     ],
     providers: [LessonsService],
-    controllers: [LessonsController],
+    controllers: [LessonsController, StudentLessonsController, StudentLessonDetailsController],
     exports: [LessonsService],
 })
 export class LessonsModule {}
