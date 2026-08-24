@@ -40,7 +40,17 @@ export class UsersService implements OnApplicationBootstrap {
         lastName?: string,
         referredById?: string,
     ): Promise<UserDocument> {
-        const userData: any = { email, firstName, lastName };
+        const today = new Date().toISOString().slice(0, 10);
+        const userData: any = {
+            email,
+            firstName,
+            lastName,
+            streakCount: 1,
+            longestStreak: 1,
+            lastStreakDate: today,
+            streakHistory: [today],
+            lastLogin: new Date(),
+        };
         if (referredById) {
             const { Types } = await import('mongoose');
             userData.referredBy = new Types.ObjectId(referredById);
@@ -100,7 +110,8 @@ export class UsersService implements OnApplicationBootstrap {
 
     /**
      * Record a daily login streak for the user.
-     * Evaluates whether the login is consecutive, same-day, or broken.
+     * Evaluates whether the login is consecutive, same-day, or broken/new.
+     * Ensures any login/visit today counts as at least a 1-day streak.
      */
     async recordDailyStreak(userId: string): Promise<{
         streakCount: number;
@@ -133,21 +144,25 @@ export class UsersService implements OnApplicationBootstrap {
         const streakHistory = Array.isArray(user.streakHistory) ? [...user.streakHistory] : [];
 
         if (user.lastStreakDate === today) {
-            // Already logged in today
+            // Already logged in today - ensure it has at least 1 day streak
+            if (streakCount < 1) {
+                streakCount = 1;
+                user.streakCount = 1;
+            }
             isNewStreakToday = false;
         } else if (user.lastStreakDate === yesterday) {
             // Consecutive day login!
-            streakCount = streakCount + 1;
+            streakCount = (streakCount || 0) + 1;
             isNewStreakToday = true;
         } else {
-            // Broken streak or first login
+            // Broken streak or first login -> starts at 1 day streak
             streakCount = 1;
             isNewStreakToday = true;
         }
 
-        longestStreak = Math.max(longestStreak, streakCount);
+        longestStreak = Math.max(longestStreak, streakCount, 1);
 
-        if (isNewStreakToday) {
+        if (isNewStreakToday || !user.lastStreakDate || user.streakCount < 1) {
             if (!streakHistory.includes(today)) {
                 streakHistory.push(today);
             }
@@ -175,37 +190,10 @@ export class UsersService implements OnApplicationBootstrap {
     }
 
     /**
-     * Get current streak info without mutating.
+     * Get current streak info for the user and automatically sync today's visit.
      */
     async getDailyStreak(userId: string) {
-        const user = await this.userModel.findById(userId);
-        if (!user) {
-            return {
-                streakCount: 0,
-                longestStreak: 0,
-                lastStreakDate: '',
-                streakHistory: [],
-                isNewStreakToday: false,
-            };
-        }
-
-        const now = new Date();
-        const today = now.toISOString().slice(0, 10);
-        const yesterdayDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1));
-        const yesterday = yesterdayDate.toISOString().slice(0, 10);
-
-        let currentStreak = user.streakCount || 0;
-        // If last streak date is older than yesterday, the active streak has reset to 0 until next login
-        if (user.lastStreakDate && user.lastStreakDate !== today && user.lastStreakDate !== yesterday) {
-            currentStreak = 0;
-        }
-
-        return {
-            streakCount: currentStreak,
-            longestStreak: user.longestStreak || 0,
-            lastStreakDate: user.lastStreakDate || null,
-            streakHistory: user.streakHistory || [],
-            isNewStreakToday: user.lastStreakDate === today,
-        };
+        // Calling recordDailyStreak ensures an active user visiting today gets their streak recorded automatically
+        return this.recordDailyStreak(userId);
     }
 }

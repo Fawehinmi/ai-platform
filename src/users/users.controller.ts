@@ -14,6 +14,7 @@ export class UsersController {
     @Get('me')
     @HttpCode(HttpStatus.OK)
     async getMe(@Req() req: any) {
+        const streakData = await this.usersService.recordDailyStreak(req.user.sub);
         const user = await this.usersService.findById(req.user.sub);
         if (!user) {
             return null;
@@ -25,10 +26,10 @@ export class UsersController {
             lastName: user.lastName,
             role: user.role,
             referralCode: user.referralCode,
-            streakCount: user.streakCount || 0,
-            longestStreak: user.longestStreak || 0,
-            lastStreakDate: user.lastStreakDate || null,
-            streakHistory: user.streakHistory || [],
+            streakCount: streakData.streakCount,
+            longestStreak: streakData.longestStreak,
+            lastStreakDate: streakData.lastStreakDate,
+            streakHistory: streakData.streakHistory,
             onboardingCompleted: user.onboardingCompleted,
             isVerified: user.isVerified,
             createdAt: (user as any).createdAt,

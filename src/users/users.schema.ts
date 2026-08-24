@@ -60,10 +60,10 @@ export class User {
     @Prop({ type: Types.ObjectId, ref: 'User', default: null })
     referredBy?: Types.ObjectId;
 
-    @Prop({ default: 0 })
+    @Prop({ default: 1 })
     streakCount: number;
 
-    @Prop({ default: 0 })
+    @Prop({ default: 1 })
     longestStreak: number;
 
     @Prop({ type: String, default: null })
@@ -75,9 +75,24 @@ export class User {
 
 export const UserSchema = SchemaFactory.createForClass(User);
 
-// Auto-generate a unique referral code before saving a new document
+// Auto-generate unique referral code & initialize 1-day streak before saving a new document
 UserSchema.pre('save', async function (this: any) {
-    if (this.isNew && !this.referralCode) {
-        this.referralCode = crypto.randomBytes(4).toString('hex').toUpperCase(); // e.g. A3F9C1B2
+    if (this.isNew) {
+        const today = new Date().toISOString().slice(0, 10);
+        if (!this.referralCode) {
+            this.referralCode = crypto.randomBytes(4).toString('hex').toUpperCase(); // e.g. A3F9C1B2
+        }
+        if (!this.lastStreakDate) {
+            this.lastStreakDate = today;
+        }
+        if (!this.streakCount || this.streakCount < 1) {
+            this.streakCount = 1;
+        }
+        if (!this.longestStreak || this.longestStreak < 1) {
+            this.longestStreak = 1;
+        }
+        if (!this.streakHistory || this.streakHistory.length === 0) {
+            this.streakHistory = [today];
+        }
     }
 });
