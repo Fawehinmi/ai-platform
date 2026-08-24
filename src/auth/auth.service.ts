@@ -16,7 +16,7 @@ export class AuthService {
     ) { }
 
     async signUp(signUpDto: SignUpDto): Promise<{ message: string }> {
-        const { email, firstName, lastName } = signUpDto;
+        const { email, firstName, lastName, referralCode } = signUpDto;
         const existingUser = await this.usersService.findOne(email);
         if (existingUser) {
             throw new ConflictException('Email is already registered');
@@ -33,6 +33,7 @@ export class AuthService {
             lastName,
             otpHash,
             otpExpiresAt,
+            referralCode,
         );
 
         // await this.mailService.sendOtp(email, otp);
@@ -63,15 +64,26 @@ export class AuthService {
         if (unverifiedUser) {
             await this.verifyOtpHelper(unverifiedUser.otpHash, unverifiedUser.otpExpiresAt, otp);
 
+            // Resolve referrer if a referral code was stored
+            let referredById: string | undefined;
+            if (unverifiedUser.referralCode) {
+                const referrer = await this.usersService.findByReferralCode(unverifiedUser.referralCode);
+                if (referrer) {
+                    referredById = (referrer._id as any).toString();
+                }
+            }
+
             const user = await this.usersService.create(
                 unverifiedUser.email,
                 unverifiedUser.firstName,
                 unverifiedUser.lastName,
+                referredById,
             );
             user.isVerified = true;
             await user.save();
 
             await this.usersService.deleteUnverified(email);
+            await this.usersService.recordDailyStreak((user._id as any).toString());
 
             return this.issueToken(user, true);
         }
@@ -84,6 +96,7 @@ export class AuthService {
             user.otpExpiresAt = undefined;
             await user.save();
 
+            await this.usersService.recordDailyStreak((user._id as any).toString());
 
             return this.issueToken(user, false);
         }
@@ -95,12 +108,15 @@ export class AuthService {
 
         const user = await this.usersService.findOne(email);
         if (user) {
+            await this.usersService.recordDailyStreak((user._id as any).toString());
             return this.issueToken(user, false);
         }
 
         const newUser = await this.usersService.create(email, firstName, lastName);
         newUser.isVerified = true;
         await newUser.save();
+
+        await this.usersService.recordDailyStreak((newUser._id as any).toString());
 
         return this.issueToken(newUser, true);
     }
@@ -109,9 +125,9 @@ export class AuthService {
         user: UserDocument,
         newUser: boolean,
     ): Promise<{ access_token: string; newUser: boolean }> {
-        const payload = { 
-            sub: user._id, 
-            email: user.email, 
+        const payload = {
+            sub: user._id,
+            email: user.email,
             role: user.role,
             onboardingCompleted: user.onboardingCompleted,
         };

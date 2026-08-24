@@ -19,6 +19,10 @@ export class SignUpDto {
     @IsString()
     @IsNotEmpty()
     lastName: string;
+
+    @IsString()
+    @IsOptional()
+    referralCode?: string;
 }
 
 export class VerifyOtpDto {

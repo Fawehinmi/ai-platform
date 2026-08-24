@@ -15,6 +15,7 @@ import { LessonsModule } from './lessons/lessons.module';
 import { AssessmentsModule } from './assessments/assessments.module';
 import { EnrollmentsModule } from './enrollments/enrollments.module';
 import { PaymentsModule } from './payments/payments.module';
+import { RewardsModule } from './rewards/rewards.module';
 import configuration from './config/configuration';
 
 @Module({
@@ -46,6 +47,7 @@ import configuration from './config/configuration';
     AssessmentsModule,
     EnrollmentsModule,
     PaymentsModule,
+    RewardsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

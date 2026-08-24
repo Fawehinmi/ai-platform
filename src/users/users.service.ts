@@ -38,8 +38,14 @@ export class UsersService implements OnApplicationBootstrap {
         email: string,
         firstName?: string,
         lastName?: string,
+        referredById?: string,
     ): Promise<UserDocument> {
-        const user = new this.userModel({ email, firstName, lastName });
+        const userData: any = { email, firstName, lastName };
+        if (referredById) {
+            const { Types } = await import('mongoose');
+            userData.referredBy = new Types.ObjectId(referredById);
+        }
+        const user = new this.userModel(userData);
         return user.save();
     }
 
@@ -49,12 +55,17 @@ export class UsersService implements OnApplicationBootstrap {
         lastName: string,
         otpHash: string,
         otpExpiresAt: Date,
+        referralCode?: string,
     ): Promise<UnverifiedUserDocument> {
+        const setData: any = { firstName, lastName, otpHash, otpExpiresAt };
+        if (referralCode) {
+            setData.referralCode = referralCode;
+        }
         return this.unverifiedUserModel
             .findOneAndUpdate(
                 { email },
                 {
-                    $set: { firstName, lastName, otpHash, otpExpiresAt },
+                    $set: setData,
                     $setOnInsert: { createdAt: new Date() },
                     $inc: { resendCount: 1 },
                 },
@@ -77,5 +88,124 @@ export class UsersService implements OnApplicationBootstrap {
             { levelId, onboardingCompleted: true },
             { new: true }
         ).exec();
+    }
+
+    async findByReferralCode(code: string): Promise<UserDocument | null> {
+        return this.userModel.findOne({ referralCode: code.toUpperCase() }).exec();
+    }
+
+    async findById(userId: string): Promise<UserDocument | null> {
+        return this.userModel.findById(userId).exec();
+    }
+
+    /**
+     * Record a daily login streak for the user.
+     * Evaluates whether the login is consecutive, same-day, or broken.
+     */
+    async recordDailyStreak(userId: string): Promise<{
+        streakCount: number;
+        longestStreak: number;
+        lastStreakDate: string;
+        streakHistory: string[];
+        isNewStreakToday: boolean;
+    }> {
+        const user = await this.userModel.findById(userId);
+        if (!user) {
+            return {
+                streakCount: 0,
+                longestStreak: 0,
+                lastStreakDate: '',
+                streakHistory: [],
+                isNewStreakToday: false,
+            };
+        }
+
+        const now = new Date();
+        const today = now.toISOString().slice(0, 10); // YYYY-MM-DD in UTC
+
+        // Calculate yesterday in UTC
+        const yesterdayDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1));
+        const yesterday = yesterdayDate.toISOString().slice(0, 10);
+
+        let isNewStreakToday = false;
+        let streakCount = user.streakCount || 0;
+        let longestStreak = user.longestStreak || 0;
+        const streakHistory = Array.isArray(user.streakHistory) ? [...user.streakHistory] : [];
+
+        if (user.lastStreakDate === today) {
+            // Already logged in today
+            isNewStreakToday = false;
+        } else if (user.lastStreakDate === yesterday) {
+            // Consecutive day login!
+            streakCount = streakCount + 1;
+            isNewStreakToday = true;
+        } else {
+            // Broken streak or first login
+            streakCount = 1;
+            isNewStreakToday = true;
+        }
+
+        longestStreak = Math.max(longestStreak, streakCount);
+
+        if (isNewStreakToday) {
+            if (!streakHistory.includes(today)) {
+                streakHistory.push(today);
+            }
+            // Keep last 30 entries
+            if (streakHistory.length > 30) {
+                streakHistory.splice(0, streakHistory.length - 30);
+            }
+
+            user.streakCount = streakCount;
+            user.longestStreak = longestStreak;
+            user.lastStreakDate = today;
+            user.streakHistory = streakHistory;
+        }
+
+        user.lastLogin = now;
+        await user.save();
+
+        return {
+            streakCount: user.streakCount || streakCount,
+            longestStreak: user.longestStreak || longestStreak,
+            lastStreakDate: user.lastStreakDate || today,
+            streakHistory: user.streakHistory || streakHistory,
+            isNewStreakToday,
+        };
+    }
+
+    /**
+     * Get current streak info without mutating.
+     */
+    async getDailyStreak(userId: string) {
+        const user = await this.userModel.findById(userId);
+        if (!user) {
+            return {
+                streakCount: 0,
+                longestStreak: 0,
+                lastStreakDate: '',
+                streakHistory: [],
+                isNewStreakToday: false,
+            };
+        }
+
+        const now = new Date();
+        const today = now.toISOString().slice(0, 10);
+        const yesterdayDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1));
+        const yesterday = yesterdayDate.toISOString().slice(0, 10);
+
+        let currentStreak = user.streakCount || 0;
+        // If last streak date is older than yesterday, the active streak has reset to 0 until next login
+        if (user.lastStreakDate && user.lastStreakDate !== today && user.lastStreakDate !== yesterday) {
+            currentStreak = 0;
+        }
+
+        return {
+            streakCount: currentStreak,
+            longestStreak: user.longestStreak || 0,
+            lastStreakDate: user.lastStreakDate || null,
+            streakHistory: user.streakHistory || [],
+            isNewStreakToday: user.lastStreakDate === today,
+        };
     }
 }

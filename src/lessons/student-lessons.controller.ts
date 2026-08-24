@@ -3,11 +3,11 @@ import { LessonsService } from './lessons.service';
 import { AuthGuard } from '../auth/auth.guard';
 
 @UseGuards(AuthGuard)
-@Controller('sections/:sectionId/lessons')
+@Controller('sections')
 export class StudentLessonsController {
     constructor(private readonly lessonsService: LessonsService) {}
 
-    @Get()
+    @Get(':sectionId/lessons')
     @HttpCode(HttpStatus.OK)
     findBySection(@Param('sectionId') sectionId: string) {
         return this.lessonsService.findBySection(sectionId);

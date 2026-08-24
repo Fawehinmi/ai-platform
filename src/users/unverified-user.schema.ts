@@ -19,6 +19,12 @@ export class UnverifiedUser {
 
     @Prop({ required: true })
     otpExpiresAt: Date;
+
+    @Prop()
+    referralCode?: string;
+
+    @Prop({ default: 0 })
+    resendCount: number;
 }
 
 export const UnverifiedUserSchema = SchemaFactory.createForClass(UnverifiedUser);

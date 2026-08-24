@@ -1,4 +1,6 @@
+import { Type } from 'class-transformer';
 import {
+    IsArray,
     IsBoolean,
     IsMongoId,
     IsNotEmpty,
@@ -7,6 +9,7 @@ import {
     IsString,
     IsUrl,
     Min,
+    ValidateNested,
 } from 'class-validator';
 
 export class CreateCourseDto {
@@ -79,5 +82,8 @@ export class ReorderItemDto {
 }
 
 export class ReorderCoursesDto {
+    @IsArray()
+    @ValidateNested({ each: true })
+    @Type(() => ReorderItemDto)
     items: ReorderItemDto[];
 }

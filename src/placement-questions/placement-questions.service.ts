@@ -192,19 +192,20 @@ Mix question types proportionally if multiple types requested.`;
 
     async getLearnerTest(levelId: string) {
         // Fetch up to 5 random active questions for this level
-        const questions = await this.questionModel.aggregate([
+        const rawQuestions = await this.questionModel.aggregate([
             { $match: { levelId: new Types.ObjectId(levelId), isActive: true } },
-            { $sample: { size: 5 } },
-            { 
-                $project: { 
-                    correctAnswer: 0, 
-                    'options.isCorrect': 0, 
-                    explanation: 0 
-                } 
-            }
+            { $sample: { size: 5 } }
         ]).exec();
 
-        return questions;
+        // Explicitly map only safe fields to guarantee answers are NEVER sent to the frontend
+        return rawQuestions.map(q => ({
+            _id: q._id,
+            levelId: q.levelId,
+            questionText: q.questionText,
+            questionType: q.questionType,
+            options: q.options ? q.options.map((o: any) => ({ id: o.id, text: o.text })) : [],
+            difficultyEstimate: q.difficultyEstimate,
+        }));
     }
 
     async evaluateLearnerTest(userId: string, dto: EvaluateTestDto) {

@@ -1,4 +1,6 @@
+import { Type } from 'class-transformer';
 import {
+    IsArray,
     IsBoolean,
     IsEnum,
     IsNotEmpty,
@@ -7,6 +9,7 @@ import {
     IsString,
     Min,
     ValidateIf,
+    ValidateNested,
 } from 'class-validator';
 import { ContentType } from './lesson.schema';
 
@@ -105,5 +108,8 @@ export class ReorderItemDto {
 }
 
 export class ReorderLessonsDto {
+    @IsArray()
+    @ValidateNested({ each: true })
+    @Type(() => ReorderItemDto)
     items: ReorderItemDto[];
 }

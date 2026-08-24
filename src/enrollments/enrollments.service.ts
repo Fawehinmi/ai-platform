@@ -7,6 +7,8 @@ import { Enrollment, EnrollmentDocument, EnrollmentStatus } from './enrollment.s
 import { Course } from '../courses/course.schema';
 import { Lesson } from '../lessons/lesson.schema';
 import { PaymentsService } from '../payments/payments.service';
+import { RewardsService } from '../rewards/rewards.service';
+import { UsersService } from '../users/users.service';
 import * as crypto from 'crypto';
 
 @Injectable()
@@ -16,6 +18,8 @@ export class EnrollmentsService {
         @InjectModel(Course.name) private readonly courseModel: Model<any>,
         @InjectModel(Lesson.name) private readonly lessonModel: Model<any>,
         private readonly paymentsService: PaymentsService,
+        private readonly rewardsService: RewardsService,
+        private readonly usersService: UsersService,
         private readonly configService: ConfigService,
     ) {}
 
@@ -118,6 +122,9 @@ export class EnrollmentsService {
             // Record payment (idempotent)
             await this.paymentsService.recordPayment(userId, courseId, reference, amountPaid);
 
+            // Check if this is the user's first payment and credit referral reward
+            await this.handleReferralReward(userId, amountPaid);
+
             // Find or create enrollment
             const existing = await this.enrollmentModel.findOne({
                 userId: new Types.ObjectId(userId) as any,
@@ -167,6 +174,9 @@ export class EnrollmentsService {
 
             // Record the payment (idempotent)
             await this.paymentsService.recordPayment(userId, courseId, reference, amountPaid);
+
+            // Credit referral reward if applicable
+            await this.handleReferralReward(userId, amountPaid);
 
             // Check if enrollment exists
             const existing = await this.enrollmentModel.findOne({
@@ -236,5 +246,33 @@ export class EnrollmentsService {
 
         await enrollment.save();
         return enrollment;
+    }
+
+    /**
+     * If the user was referred and this is their first payment,
+     * credit the referrer with 10% of the purchase amount.
+     * Idempotent — won't double-credit.
+     */
+    private async handleReferralReward(userId: string, amountPaid: number): Promise<void> {
+        try {
+            // Only trigger on first payment
+            const allPayments = await this.paymentsService.getMyPayments(userId);
+            if (allPayments.length !== 1) return; // not the first payment
+
+            const user = await this.usersService.findById(userId);
+            if (!user?.referredBy) return; // not a referred user
+
+            const referrerId = user.referredBy.toString();
+
+            // Check if reward already exists (idempotency guard)
+            const alreadyRewarded = await this.rewardsService.referralRewardExists(referrerId, userId);
+            if (alreadyRewarded) return;
+
+            const rewardAmount = Math.round(amountPaid * 0.1 * 100) / 100; // 10%
+            await this.rewardsService.creditReferralReward(referrerId, userId, rewardAmount);
+        } catch (err) {
+            // Log but don't fail the payment flow
+            console.error('Referral reward error:', err);
+        }
     }
 }

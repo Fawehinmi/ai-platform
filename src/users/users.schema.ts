@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
+import * as crypto from 'crypto';
 
 export type UserDocument = HydratedDocument<User>;
 
@@ -52,6 +53,31 @@ export class User {
 
     @Prop()
     otpExpiresAt?: Date;
+
+    @Prop({ unique: true, sparse: true })
+    referralCode?: string;
+
+    @Prop({ type: Types.ObjectId, ref: 'User', default: null })
+    referredBy?: Types.ObjectId;
+
+    @Prop({ default: 0 })
+    streakCount: number;
+
+    @Prop({ default: 0 })
+    longestStreak: number;
+
+    @Prop({ type: String, default: null })
+    lastStreakDate?: string;
+
+    @Prop({ type: [String], default: [] })
+    streakHistory: string[];
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);
+
+// Auto-generate a unique referral code before saving a new document
+UserSchema.pre('save', async function (this: any) {
+    if (this.isNew && !this.referralCode) {
+        this.referralCode = crypto.randomBytes(4).toString('hex').toUpperCase(); // e.g. A3F9C1B2
+    }
+});

@@ -6,6 +6,8 @@ import { EnrollmentsController, EnrollmentsWebhookController } from './enrollmen
 import { Course, CourseSchema } from '../courses/course.schema';
 import { Lesson, LessonSchema } from '../lessons/lesson.schema';
 import { PaymentsModule } from '../payments/payments.module';
+import { RewardsModule } from '../rewards/rewards.module';
+import { UsersModule } from '../users/users.module';
 
 @Module({
     imports: [
@@ -15,6 +17,8 @@ import { PaymentsModule } from '../payments/payments.module';
             { name: Lesson.name, schema: LessonSchema },
         ]),
         PaymentsModule,
+        RewardsModule,
+        UsersModule,
     ],
     providers: [EnrollmentsService],
     controllers: [EnrollmentsController, EnrollmentsWebhookController],

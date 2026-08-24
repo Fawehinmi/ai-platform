@@ -1,10 +1,13 @@
+import { Type } from 'class-transformer';
 import {
+    IsArray,
     IsBoolean,
     IsNotEmpty,
     IsNumber,
     IsOptional,
     IsString,
     Min,
+    ValidateNested,
 } from 'class-validator';
 
 export class CreateSectionDto {
@@ -55,5 +58,8 @@ export class ReorderItemDto {
 }
 
 export class ReorderSectionsDto {
+    @IsArray()
+    @ValidateNested({ each: true })
+    @Type(() => ReorderItemDto)
     items: ReorderItemDto[];
 }
