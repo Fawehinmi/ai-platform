@@ -6,6 +6,8 @@ import { PlacementQuestionsController } from './placement-questions.controller';
 import { LearnerTestController } from './learner-test.controller';
 import { LearnerLevelsModule } from '../learner-levels/learner-levels.module';
 import { UsersModule } from '../users/users.module';
+import { SkillMasteryModule } from '../skill-mastery/skill-mastery.module';
+import { SkillsModule } from '../skills/skills.module';
 
 @Module({
     imports: [
@@ -14,6 +16,8 @@ import { UsersModule } from '../users/users.module';
         ]),
         LearnerLevelsModule,
         UsersModule,
+        SkillMasteryModule,
+        SkillsModule,
     ],
     providers: [PlacementQuestionsService],
     controllers: [PlacementQuestionsController, LearnerTestController],

@@ -38,6 +38,16 @@ export class CreateCourseDto {
     @Min(0)
     @IsOptional()
     price?: number;
+
+    @IsArray()
+    @IsMongoId({ each: true })
+    @IsOptional()
+    requiredSkills?: string[];
+
+    @IsArray()
+    @IsMongoId({ each: true })
+    @IsOptional()
+    grantedSkills?: string[];
 }
 
 export class UpdateCourseDto {
@@ -70,6 +80,16 @@ export class UpdateCourseDto {
     @IsBoolean()
     @IsOptional()
     isPublished?: boolean;
+
+    @IsArray()
+    @IsMongoId({ each: true })
+    @IsOptional()
+    requiredSkills?: string[];
+
+    @IsArray()
+    @IsMongoId({ each: true })
+    @IsOptional()
+    grantedSkills?: string[];
 }
 
 export class ReorderItemDto {

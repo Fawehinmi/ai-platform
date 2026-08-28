@@ -8,6 +8,8 @@ import { Lesson, LessonSchema } from '../lessons/lesson.schema';
 import { PaymentsModule } from '../payments/payments.module';
 import { RewardsModule } from '../rewards/rewards.module';
 import { UsersModule } from '../users/users.module';
+import { EligibilityModule } from '../eligibility/eligibility.module';
+import { SkillMasteryModule } from '../skill-mastery/skill-mastery.module';
 
 @Module({
     imports: [
@@ -19,6 +21,8 @@ import { UsersModule } from '../users/users.module';
         PaymentsModule,
         RewardsModule,
         UsersModule,
+        EligibilityModule,
+        SkillMasteryModule,
     ],
     providers: [EnrollmentsService],
     controllers: [EnrollmentsController, EnrollmentsWebhookController],

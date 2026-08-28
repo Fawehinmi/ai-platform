@@ -16,6 +16,10 @@ import { AssessmentsModule } from './assessments/assessments.module';
 import { EnrollmentsModule } from './enrollments/enrollments.module';
 import { PaymentsModule } from './payments/payments.module';
 import { RewardsModule } from './rewards/rewards.module';
+import { SkillsModule } from './skills/skills.module';
+import { SkillMasteryModule } from './skill-mastery/skill-mastery.module';
+import { EligibilityModule } from './eligibility/eligibility.module';
+import { RecommendationsModule } from './recommendations/recommendations.module';
 import configuration from './config/configuration';
 
 @Module({
@@ -48,8 +52,13 @@ import configuration from './config/configuration';
     EnrollmentsModule,
     PaymentsModule,
     RewardsModule,
+    SkillsModule,
+    SkillMasteryModule,
+    EligibilityModule,
+    RecommendationsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
 })
 export class AppModule { }
+

@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Schema as MongooseSchema } from 'mongoose';
+import { HydratedDocument, Types, Schema as MongooseSchema } from 'mongoose';
 
 export type PlacementQuestionDocument = HydratedDocument<PlacementQuestion>;
 
@@ -30,8 +30,12 @@ export const QuestionOptionSchema = SchemaFactory.createForClass(QuestionOption)
 
 @Schema({ timestamps: true })
 export class PlacementQuestion {
-    @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'LearnerLevel', required: true })
-    levelId: MongooseSchema.Types.ObjectId;
+    @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'LearnerLevel' })
+    levelId?: Types.ObjectId;
+
+    /** Skill this question belongs to — used by the skill-based placement quiz */
+    @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Skill' })
+    skillId?: Types.ObjectId;
 
     @Prop({ required: true })
     questionText: string;
@@ -68,3 +72,4 @@ export class PlacementQuestion {
 
 export const PlacementQuestionSchema = SchemaFactory.createForClass(PlacementQuestion);
 PlacementQuestionSchema.index({ levelId: 1, isActive: 1 });
+PlacementQuestionSchema.index({ skillId: 1, isActive: 1 });

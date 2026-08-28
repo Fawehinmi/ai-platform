@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException, RawBodyRequest } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, RawBodyRequest } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
@@ -9,6 +9,8 @@ import { Lesson } from '../lessons/lesson.schema';
 import { PaymentsService } from '../payments/payments.service';
 import { RewardsService } from '../rewards/rewards.service';
 import { UsersService } from '../users/users.service';
+import { EligibilityService } from '../eligibility/eligibility.service';
+import { SkillMasteryService } from '../skill-mastery/skill-mastery.service';
 import * as crypto from 'crypto';
 
 @Injectable()
@@ -21,16 +23,30 @@ export class EnrollmentsService {
         private readonly rewardsService: RewardsService,
         private readonly usersService: UsersService,
         private readonly configService: ConfigService,
+        private readonly eligibilityService: EligibilityService,
+        private readonly skillMasteryService: SkillMasteryService,
     ) {}
 
     async enroll(userId: string, courseId: string): Promise<EnrollmentDocument> {
-        const course = await this.courseModel.findOne({ _id: new Types.ObjectId(courseId), isPublished: true }).exec();
+        const course = await this.courseModel
+            .findOne({ _id: new Types.ObjectId(courseId), isPublished: true })
+            .populate('requiredSkills', 'name category')
+            .exec();
         if (!course) {
             throw new NotFoundException(`Published course ${courseId} not found`);
         }
 
         if (course.price > 0) {
             throw new BadRequestException('Payment required for this course');
+        }
+
+        // ── Skill gate ──────────────────────────────────────────────────────────
+        const eligibility = await this.eligibilityService.canEnroll(userId, courseId);
+        if (!eligibility.allowed) {
+            throw new ForbiddenException({
+                message: 'You have not mastered the required skills for this course',
+                missingSkills: eligibility.missingSkills,
+            });
         }
 
         const existing = await this.enrollmentModel.findOne({
@@ -242,6 +258,22 @@ export class EnrollmentsService {
         if (enrollment.progressPercentage >= 100) {
             enrollment.status = EnrollmentStatus.COMPLETED;
             enrollment.progressPercentage = 100;
+
+            // ── Auto-grant grantedSkills on course completion ──────────────────
+            const course = await this.courseModel
+                .findById(courseId)
+                .populate('grantedSkills', '_id')
+                .exec();
+            if (course) {
+                const grantedSkillIds = ((course.grantedSkills ?? []) as any[]).map(
+                    (s: any) => s._id.toString(),
+                );
+                await this.skillMasteryService.grantSkillsOnCourseCompletion(
+                    userId,
+                    courseId,
+                    grantedSkillIds,
+                );
+            }
         }
 
         await enrollment.save();

@@ -23,6 +23,10 @@ import {
 import { LearnerLevelsService } from '../learner-levels/learner-levels.service';
 import { UsersService } from '../users/users.service';
 import { EvaluateTestDto } from './learner-test.dto';
+import { SubmitSkillPlacementDto, SkillPlacementResult } from './skill-placement.dto';
+import { SkillMasteryService } from '../skill-mastery/skill-mastery.service';
+import { MasterySource } from '../skill-mastery/learner-skill-mastery.schema';
+import { SkillsService } from '../skills/skills.service';
 
 // ─── Zod schema for validating OpenAI response ────────────────────────────────
 const QuestionOptionZod = z.object({
@@ -51,12 +55,17 @@ export class PlacementQuestionsService {
     private readonly logger = new Logger(PlacementQuestionsService.name);
     private readonly openai: OpenAI;
 
+    private readonly SKILL_QUIZ_SIZE = 5;
+    private readonly PASSING_THRESHOLD = 70; // percent
+
     constructor(
         @InjectModel(PlacementQuestion.name)
         private readonly questionModel: Model<PlacementQuestionDocument>,
         private readonly levelsService: LearnerLevelsService,
         private readonly configService: ConfigService,
         private readonly usersService: UsersService,
+        private readonly skillMasteryService: SkillMasteryService,
+        private readonly skillsService: SkillsService,
     ) {
         this.openai = new OpenAI({
             apiKey: this.configService.get<string>('openai.apiKey'),
@@ -252,5 +261,103 @@ Mix question types proportionally if multiple types requested.`;
             passed: percentage >= 60,
             assignedLevelId,
         };
+    }
+
+    // ─── Skill-based placement quiz ─────────────────────────────────────────────
+
+    /**
+     * For each requested skill, sample up to SKILL_QUIZ_SIZE active questions
+     * tagged with that skill and return them stripped of answers.
+     */
+    async getSkillQuiz(skillIds: string[]) {
+        const perSkill = await Promise.all(
+            skillIds.map(async (skillId) => {
+                const questions = await this.questionModel.aggregate([
+                    {
+                        $match: {
+                            skillId: new Types.ObjectId(skillId),
+                            isActive: true,
+                        },
+                    },
+                    { $sample: { size: this.SKILL_QUIZ_SIZE } },
+                ]).exec();
+
+                return {
+                    skillId,
+                    questions: questions.map((q) => ({
+                        _id: q._id,
+                        questionText: q.questionText,
+                        questionType: q.questionType,
+                        options: (q.options ?? []).map((o: any) => ({ id: o.id, text: o.text })),
+                        difficultyEstimate: q.difficultyEstimate,
+                    })),
+                };
+            }),
+        );
+
+        return perSkill;
+    }
+
+    /**
+     * Score each skill quiz, write LearnerSkillMastery for skills that pass,
+     * and return a per-skill verdict plus the full mastery snapshot.
+     */
+    async evaluateSkillPlacement(
+        learnerId: string,
+        dto: SubmitSkillPlacementDto,
+    ): Promise<SkillPlacementResult> {
+        const masteredSkillIds: string[] = [];
+        const failedSkillIds: string[] = [];
+
+        const verdicts = await Promise.all(
+            dto.results.map(async ({ skillId, answers }) => {
+                let correct = 0;
+
+                for (const ans of answers) {
+                    const q = await this.questionModel.findById(ans.questionId).exec();
+                    if (!q) continue;
+
+                    if (q.questionType === QuestionType.MULTIPLE_CHOICE) {
+                        const correctOpt = q.options.find((o) => o.isCorrect);
+                        if (correctOpt && correctOpt.id === ans.answer) correct++;
+                    } else if (q.questionType === QuestionType.FILL_IN_THE_GAP) {
+                        if (
+                            q.correctAnswer &&
+                            q.correctAnswer.toLowerCase().trim() ===
+                                ans.answer.toLowerCase().trim()
+                        ) {
+                            correct++;
+                        }
+                    }
+                }
+
+                const total = answers.length;
+                const percentage = total > 0 ? Math.round((correct / total) * 100) : 0;
+                const passed = percentage >= this.PASSING_THRESHOLD;
+
+                // Fetch skill name for the verdict
+                let skillName = skillId;
+                try {
+                    const skill = await this.skillsService.findOne(skillId);
+                    skillName = skill.name;
+                } catch {
+                    // skill not found — use id as fallback
+                }
+
+                if (passed) {
+                    await this.skillMasteryService.grantSkill(learnerId, skillId, {
+                        source: MasterySource.PLACEMENT_TEST,
+                        score: percentage,
+                    });
+                    masteredSkillIds.push(skillId);
+                } else {
+                    failedSkillIds.push(skillId);
+                }
+
+                return { skillId, skillName, score: correct, total, percentage, passed };
+            }),
+        );
+
+        return { verdicts, masteredSkillIds, failedSkillIds };
     }
 }

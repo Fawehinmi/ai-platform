@@ -42,6 +42,8 @@ export class CoursesService {
         return this.courseModel
             .find(filter)
             .populate('levelId', 'name')
+            .populate('requiredSkills', 'name category')
+            .populate('grantedSkills', 'name category')
             .sort({ order: 1 })
             .exec();
     }
@@ -50,6 +52,8 @@ export class CoursesService {
         const course = await this.courseModel
             .findById(id)
             .populate('levelId', 'name')
+            .populate('requiredSkills', 'name category')
+            .populate('grantedSkills', 'name category')
             .exec();
         if (!course) throw new NotFoundException(`Course ${id} not found`);
         return course;
@@ -66,6 +70,8 @@ export class CoursesService {
         return this.courseModel
             .find(filter)
             .populate('levelId', 'name')
+            .populate('requiredSkills', 'name category')
+            .populate('grantedSkills', 'name category')
             .sort({ order: 1 })
             .exec();
     }
@@ -74,6 +80,8 @@ export class CoursesService {
         const course = await this.courseModel
             .findOne({ _id: new Types.ObjectId(id), isPublished: true })
             .populate('levelId', 'name')
+            .populate('requiredSkills', 'name category')
+            .populate('grantedSkills', 'name category')
             .exec();
         if (!course) throw new NotFoundException(`Course ${id} not found or not published`);
         return course;
@@ -85,11 +93,19 @@ export class CoursesService {
         if (!level.isActive) {
             throw new BadRequestException('LearnerLevel is not active');
         }
-        const course = await this.courseModel.create({
+        const course = new this.courseModel({
             ...dto,
-            levelId: new Types.ObjectId(dto.levelId) as any,
+            levelId: new Types.ObjectId(dto.levelId),
+            requiredSkills: (dto.requiredSkills ?? []).map((id) => new Types.ObjectId(id)),
+            grantedSkills: (dto.grantedSkills ?? []).map((id) => new Types.ObjectId(id)),
         });
-        return this.courseModel.findById(course._id).populate('levelId', 'name').exec() as any;
+        await course.save();
+        return this.courseModel
+            .findById(course._id)
+            .populate('levelId', 'name')
+            .populate('requiredSkills', 'name category')
+            .populate('grantedSkills', 'name category')
+            .exec() as any;
     }
 
     async update(id: string, dto: UpdateCourseDto): Promise<CourseDocument> {
@@ -99,9 +115,17 @@ export class CoursesService {
             if (!level.isActive) throw new BadRequestException('LearnerLevel is not active');
             updateData.levelId = new Types.ObjectId(dto.levelId) as any;
         }
+        if (dto.requiredSkills) {
+            updateData.requiredSkills = dto.requiredSkills.map((id) => new Types.ObjectId(id));
+        }
+        if (dto.grantedSkills) {
+            updateData.grantedSkills = dto.grantedSkills.map((id) => new Types.ObjectId(id));
+        }
         const course = await this.courseModel
             .findByIdAndUpdate(id, { $set: updateData }, { new: true, runValidators: true })
             .populate('levelId', 'name')
+            .populate('requiredSkills', 'name category')
+            .populate('grantedSkills', 'name category')
             .exec();
         if (!course) throw new NotFoundException(`Course ${id} not found`);
         return course;
@@ -132,7 +156,12 @@ export class CoursesService {
         if (!course) throw new NotFoundException(`Course ${id} not found`);
         course.isPublished = !course.isPublished;
         await course.save();
-        return this.courseModel.findById(id).populate('levelId', 'name').exec() as any;
+        return this.courseModel
+            .findById(id)
+            .populate('levelId', 'name')
+            .populate('requiredSkills', 'name category')
+            .populate('grantedSkills', 'name category')
+            .exec() as any;
     }
 
     async reorder(items: ReorderItemDto[]): Promise<void> {
