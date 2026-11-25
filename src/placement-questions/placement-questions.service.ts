@@ -1,378 +1,308 @@
-import {
-    BadRequestException,
-    Injectable,
-    Logger,
-    NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import OpenAI from 'openai';
-import { ConfigService } from '@nestjs/config';
 import { z } from 'zod';
-import {
-    PlacementQuestion,
-    PlacementQuestionDocument,
-    QuestionType,
-    GradingStrategy,
-} from './placement-question.schema';
-import {
-    CreatePlacementQuestionDto,
-    GenerateQuestionsDto,
-    UpdatePlacementQuestionDto,
-} from './placement-questions.dto';
 import { LearnerLevelsService } from '../learner-levels/learner-levels.service';
+import { MasterySource } from '../skill-mastery/learner-skill-mastery.schema';
+import { SkillMasteryService } from '../skill-mastery/skill-mastery.service';
+import { SkillsService } from '../skills/skills.service';
 import { UsersService } from '../users/users.service';
 import { EvaluateTestDto } from './learner-test.dto';
-import { SubmitSkillPlacementDto, SkillPlacementResult } from './skill-placement.dto';
-import { SkillMasteryService } from '../skill-mastery/skill-mastery.service';
-import { MasterySource } from '../skill-mastery/learner-skill-mastery.schema';
-import { SkillsService } from '../skills/skills.service';
+import { PlacementQuestion, PlacementQuestionDocument, QuestionType } from './placement-question.schema';
+import { CreatePlacementQuestionDto, GenerateQuestionsDto, UpdatePlacementQuestionDto } from './placement-questions.dto';
+import { SkillPlacementResult, SkillPlacementVerdict, SubmitSkillPlacementDto } from './skill-placement.dto';
 
-// ─── Zod schema for validating OpenAI response ────────────────────────────────
+// Validates what OpenAI returns
 const QuestionOptionZod = z.object({
-    id: z.string(),
-    text: z.string(),
-    isCorrect: z.boolean().optional().default(false),
+  id: z.string(),
+  text: z.string(),
+  isCorrect: z.boolean().optional().default(false),
 });
 
 const PlacementQuestionZod = z.object({
-    questionText: z.string().min(5),
-    questionType: z.enum(['multiple_choice', 'fill_in_the_gap']),
-    options: z.array(QuestionOptionZod).optional().default([]),
-    correctAnswer: z.string().optional(),
-    gradingStrategy: z
-        .enum(['exact', 'fuzzy', 'ai'])
-        .optional()
-        .default('exact'),
-    explanation: z.string().optional(),
-    difficultyEstimate: z.number().min(1).max(5).optional().default(3),
+  questionText: z.string().min(5),
+  questionType: z.enum(['multiple_choice', 'fill_in_the_gap']),
+  options: z.array(QuestionOptionZod).optional().default([]),
+  correctAnswer: z.string().optional(),
+  gradingStrategy: z.enum(['exact', 'fuzzy', 'ai']).optional().default('exact'),
+  explanation: z.string().optional(),
+  difficultyEstimate: z.number().min(1).max(5).optional().default(3),
 });
 
 const GeneratedQuestionsZod = z.array(PlacementQuestionZod);
 
+const oid = (id: string) => new Types.ObjectId(id);
+
+/**
+ * Placement questions belong to either a level or a skill. Both are stored in the
+ * levelId field; the id itself tells them apart (a level and a skill never share one).
+ */
 @Injectable()
 export class PlacementQuestionsService {
-    private readonly logger = new Logger(PlacementQuestionsService.name);
-    private readonly openai: OpenAI;
+  private readonly logger = new Logger(PlacementQuestionsService.name);
+  private readonly openai: OpenAI;
 
-    private readonly SKILL_QUIZ_SIZE = 5;
-    private readonly PASSING_THRESHOLD = 70; // percent
+  private readonly SKILL_QUIZ_SIZE = 5;
+  private readonly PASSING_THRESHOLD = 70;
 
-    constructor(
-        @InjectModel(PlacementQuestion.name)
-        private readonly questionModel: Model<PlacementQuestionDocument>,
-        private readonly levelsService: LearnerLevelsService,
-        private readonly configService: ConfigService,
-        private readonly usersService: UsersService,
-        private readonly skillMasteryService: SkillMasteryService,
-        private readonly skillsService: SkillsService,
-    ) {
-        this.openai = new OpenAI({
-            apiKey: this.configService.get<string>('openai.apiKey'),
-        });
+  constructor(
+    @InjectModel(PlacementQuestion.name) private readonly questionModel: Model<PlacementQuestionDocument>,
+    private readonly levelsService: LearnerLevelsService,
+    private readonly configService: ConfigService,
+    private readonly usersService: UsersService,
+    private readonly skillMasteryService: SkillMasteryService,
+    private readonly skillsService: SkillsService,
+  ) {
+    this.openai = new OpenAI({ apiKey: this.configService.get<string>('openai.apiKey') });
+  }
+
+  // ---------------------------------------------------------------- Admin
+
+  async findByLevel(levelId: string): Promise<PlacementQuestionDocument[]> {
+    return this.questionModel.find({ levelId: oid(levelId) } as any).sort({ createdAt: -1 }).exec();
+  }
+
+  async findOne(id: string): Promise<PlacementQuestionDocument> {
+    const question = await this.questionModel.findById(id).exec();
+    if (!question) throw new NotFoundException('This question does not exist.');
+    return question;
+  }
+
+  async create(dto: CreatePlacementQuestionDto): Promise<PlacementQuestionDocument> {
+    return this.questionModel.create({ ...dto, levelId: oid(dto.levelId) } as any);
+  }
+
+  async update(id: string, dto: UpdatePlacementQuestionDto): Promise<PlacementQuestionDocument> {
+    const question = await this.questionModel.findByIdAndUpdate(id, { $set: dto }, { new: true, runValidators: true }).exec();
+    if (!question) throw new NotFoundException('This question does not exist.');
+    return question;
+  }
+
+  async remove(id: string): Promise<void> {
+    const result = await this.questionModel.findByIdAndDelete(id).exec();
+    if (!result) throw new NotFoundException('This question does not exist.');
+  }
+
+  activate(id: string) {
+    return this.update(id, { isActive: true });
+  }
+
+  deactivate(id: string) {
+    return this.update(id, { isActive: false });
+  }
+
+  async generate(dto: GenerateQuestionsDto): Promise<PlacementQuestionDocument[]> {
+    const { levelId, count, questionTypes } = dto;
+    const appName = this.configService.get<string>('appName') ?? 'AI-BBI';
+
+    const typesDescription = questionTypes
+      .map((type) =>
+        type === QuestionType.MULTIPLE_CHOICE
+          ? 'multiple_choice (with 4 options, exactly one isCorrect: true)'
+          : 'fill_in_the_gap (with correctAnswer string and gradingStrategy)',
+      )
+      .join(' and ');
+
+    let contextLine = '';
+    let subjectLabel = 'this topic';
+    try {
+      const skill = await this.skillsService.findOne(levelId);
+      contextLine = `Skill: "${skill.name}"\nCategory: "${skill.category}"${skill.description ? `\nDescription: "${skill.description}"` : ''}`;
+      subjectLabel = `the skill "${skill.name}"`;
+    } catch {
+      try {
+        const level = await this.levelsService.findOne(levelId);
+        contextLine = `Level: "${level.name}"\nLevel description: "${level.description}"`;
+        subjectLabel = `the level "${level.name}"`;
+      } catch {
+        contextLine = `Topic id: "${levelId}"`;
+      }
     }
 
-    async findByLevel(levelId: string): Promise<PlacementQuestionDocument[]> {
-        return this.questionModel
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            .find({ levelId: new Types.ObjectId(levelId) } as any)
-            .sort({ createdAt: -1 })
-            .exec();
-    }
-
-    async findOne(id: string): Promise<PlacementQuestionDocument> {
-        const q = await this.questionModel.findById(id).exec();
-        if (!q) throw new NotFoundException(`Question ${id} not found`);
-        return q;
-    }
-
-    async create(dto: CreatePlacementQuestionDto): Promise<PlacementQuestionDocument> {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        return this.questionModel.create({
-            ...dto,
-            levelId: new Types.ObjectId(dto.levelId),
-        } as any);
-    }
-
-    async update(
-        id: string,
-        dto: UpdatePlacementQuestionDto,
-    ): Promise<PlacementQuestionDocument> {
-        const q = await this.questionModel
-            .findByIdAndUpdate(id, { $set: dto }, { new: true, runValidators: true })
-            .exec();
-        if (!q) throw new NotFoundException(`Question ${id} not found`);
-        return q;
-    }
-
-    async remove(id: string): Promise<void> {
-        const result = await this.questionModel.findByIdAndDelete(id).exec();
-        if (!result) throw new NotFoundException(`Question ${id} not found`);
-    }
-
-    async activate(id: string): Promise<PlacementQuestionDocument> {
-        return this.update(id, { isActive: true });
-    }
-
-    async deactivate(id: string): Promise<PlacementQuestionDocument> {
-        return this.update(id, { isActive: false });
-    }
-
-    async generate(dto: GenerateQuestionsDto): Promise<PlacementQuestionDocument[]> {
-        const { levelId, count, questionTypes } = dto;
-
-        const typesDescription = questionTypes
-            .map((t) =>
-                t === QuestionType.MULTIPLE_CHOICE
-                    ? 'multiple_choice (with 4 options, exactly one isCorrect: true)'
-                    : 'fill_in_the_gap (with correctAnswer string and gradingStrategy)',
-            )
-            .join(' and ');
-
-        let contextLine = '';
-        let subjectLabel = 'this topic';
-
-        try {
-            const skill = await this.skillsService.findOne(levelId);
-            contextLine = `Skill: "${skill.name}"\nCategory: "${skill.category}"${
-                skill.description ? `\nDescription: "${skill.description}"` : ''
-            }`;
-            subjectLabel = `the skill "${skill.name}"`;
-        } catch {
-            try {
-                const level = await this.levelsService.findOne(levelId);
-                contextLine = `Level: "${level.name}"\nLevel Description: "${level.description}"`;
-                subjectLabel = `the level "${level.name}"`;
-            } catch {
-                contextLine = `Topic ID: "${levelId}"`;
-            }
-        }
-
-        const prompt = `You are an expert AI/ML curriculum designer for an online learning platform called AIWIZ LMS.
+    const prompt = `You are an expert AI and machine learning curriculum designer for ${appName}, an online AI learning institute.
 
 ${contextLine}
 
-Task: Generate exactly ${count} placement test question(s) to assess whether a learner already has knowledge of ${subjectLabel}. Questions must test the KNOWLEDGE of this skill/topic — not teach new content.
+Task: Generate exactly ${count} placement question(s) that check whether a learner already knows ${subjectLabel}. Test existing knowledge; do not teach new content.
 
-Question type(s) to generate: ${typesDescription}
+Question type(s): ${typesDescription}
 
-Return ONLY a valid JSON array (no markdown, no extra text) with exactly ${count} objects.
-
-Each object must follow this shape:
-- questionText: string (the question)
+Return ONLY a JSON object of the form {"questions": [...]} with exactly ${count} items. Each item:
+- questionText: string
 - questionType: "multiple_choice" | "fill_in_the_gap"
-- options: array of { id: string, text: string, isCorrect: boolean } — ONLY for multiple_choice, use ids like "a", "b", "c", "d" with exactly one isCorrect: true
-- correctAnswer: string — ONLY for fill_in_the_gap
-- gradingStrategy: "exact" | "fuzzy" | "ai" — ONLY for fill_in_the_gap
-- explanation: string (brief explanation shown after answering)
-- difficultyEstimate: number 1–5
+- options: array of { id: string, text: string, isCorrect: boolean } - ONLY for multiple_choice, ids "a", "b", "c", "d", exactly one isCorrect: true
+- correctAnswer: string - ONLY for fill_in_the_gap
+- gradingStrategy: "exact" | "fuzzy" | "ai" - ONLY for fill_in_the_gap
+- explanation: string (short, shown after answering)
+- difficultyEstimate: number from 1 to 5
 
-Mix question types proportionally if multiple types requested.`;
+If several types are requested, mix them in roughly equal numbers.`;
 
-        let rawJson: string;
-        try {
-            const completion = await this.openai.chat.completions.create({
-                model: 'gpt-4o-mini',
-                messages: [{ role: 'user', content: prompt }],
-                temperature: 0.7,
-                response_format: { type: 'json_object' },
-            });
-            // gpt-4o-mini with json_object wraps in an object; unwrap if needed
-            const raw = completion.choices[0]?.message?.content ?? '[]';
-            // Try to extract an array — model may wrap it as {"questions": [...]}
-            const parsed = JSON.parse(raw);
-            rawJson = Array.isArray(parsed)
-                ? raw
-                : JSON.stringify(
-                      parsed.questions ?? parsed[Object.keys(parsed)[0]] ?? [],
-                  );
-        } catch (err) {
-            this.logger.error('OpenAI API error', err);
-            throw new BadRequestException('Failed to generate questions from OpenAI');
-        }
-
-        // Validate with Zod
-        let validated: z.infer<typeof GeneratedQuestionsZod>;
-        try {
-            validated = GeneratedQuestionsZod.parse(JSON.parse(rawJson));
-        } catch (err) {
-            this.logger.error('Zod validation failed', err);
-            throw new BadRequestException(
-                'AI returned malformed question data. Please try again.',
-            );
-        }
-
-        // Persist with isActive: false
-        const saved = await this.questionModel.insertMany(
-            validated.map((q) => ({
-                ...q,
-                levelId: new Types.ObjectId(levelId),
-                isActive: false,
-            })),
-        );
-
-        return saved as unknown as PlacementQuestionDocument[];
+    let rawJson: string;
+    try {
+      const completion = await this.openai.chat.completions.create({
+        model: 'gpt-4o-mini',
+        messages: [{ role: 'user', content: prompt }],
+        temperature: 0.7,
+        response_format: { type: 'json_object' },
+      });
+      const raw = completion.choices[0]?.message?.content ?? '[]';
+      const parsed = JSON.parse(raw);
+      rawJson = Array.isArray(parsed) ? raw : JSON.stringify(parsed.questions ?? parsed[Object.keys(parsed)[0]] ?? []);
+    } catch (error) {
+      this.logger.error('OpenAI request failed', (error as Error)?.stack);
+      throw new BadRequestException("Questions couldn't be generated right now. Try again in a minute.");
     }
 
-    async getLearnerTest(levelId: string) {
-        // Fetch up to 5 random active questions for this level
-        const rawQuestions = await this.questionModel.aggregate([
-            { $match: { levelId: new Types.ObjectId(levelId), isActive: true } },
-            { $sample: { size: 5 } }
-        ]).exec();
-
-        // Explicitly map only safe fields to guarantee answers are NEVER sent to the frontend
-        return rawQuestions.map(q => ({
-            _id: q._id,
-            levelId: q.levelId,
-            questionText: q.questionText,
-            questionType: q.questionType,
-            options: q.options ? q.options.map((o: any) => ({ id: o.id, text: o.text })) : [],
-            difficultyEstimate: q.difficultyEstimate,
-        }));
+    let validated: z.infer<typeof GeneratedQuestionsZod>;
+    try {
+      validated = GeneratedQuestionsZod.parse(JSON.parse(rawJson));
+    } catch (error) {
+      this.logger.error('Generated questions failed validation', (error as Error)?.stack);
+      throw new BadRequestException('The generated questions were not in the right format. Try again.');
     }
 
-    async evaluateLearnerTest(userId: string, dto: EvaluateTestDto) {
-        let score = 0;
-        const total = dto.answers.length;
-        
-        for (const ans of dto.answers) {
-            const q = await this.questionModel.findById(ans.questionId).exec();
-            if (!q) continue;
+    const saved = await this.questionModel.insertMany(
+      validated.map((question) => ({ ...question, levelId: oid(levelId), isActive: false })),
+    );
+    return saved as unknown as PlacementQuestionDocument[];
+  }
 
-            if (q.questionType === QuestionType.MULTIPLE_CHOICE) {
-                const correctOpt = q.options.find(o => o.isCorrect);
-                if (correctOpt && correctOpt.id === ans.answer) {
-                    score++;
-                }
-            } else if (q.questionType === QuestionType.FILL_IN_THE_GAP) {
-                if (q.correctAnswer && q.correctAnswer.toLowerCase().trim() === ans.answer.toLowerCase().trim()) {
-                    score++;
-                }
-            }
-        }
+  // ---------------------------------------------------------------- Shared grading
 
-        const percentage = total > 0 ? (score / total) * 100 : 0;
-        let assignedLevelId = dto.levelId;
+  private isCorrect(question: PlacementQuestionDocument, answer: string): boolean {
+    const given = (answer ?? '').trim().toLowerCase();
+    if (!given) return false;
+    if (question.questionType === QuestionType.FILL_IN_THE_GAP) {
+      return Boolean(question.correctAnswer) && question.correctAnswer!.trim().toLowerCase() === given;
+    }
+    const correct = question.options.find((option) => option.isCorrect);
+    return Boolean(correct) && correct!.id.toLowerCase() === given;
+  }
 
-        // Threshold is 60%. If below, fallback to lower level
-        if (percentage < 60) {
-            const targetLevel = await this.levelsService.findOne(dto.levelId);
-            if (targetLevel) {
-                const allLevels = await this.levelsService.findAll();
-                const idx = allLevels.findIndex(l => l._id.toString() === dto.levelId);
-                if (idx > 0) {
-                    assignedLevelId = allLevels[idx - 1]._id.toString();
-                }
-            }
-        }
+  /** First answer per question id only, so a question can't be counted twice. */
+  private dedupe(answers: { questionId: string; answer: string }[]): Map<string, string> {
+    const map = new Map<string, string>();
+    for (const item of answers) {
+      if (item?.questionId && Types.ObjectId.isValid(item.questionId) && !map.has(item.questionId)) {
+        map.set(item.questionId, item.answer ?? '');
+      }
+    }
+    return map;
+  }
 
-        await this.usersService.updateUserLevel(userId, assignedLevelId);
+  // ---------------------------------------------------------------- Level placement test (older flow)
 
+  async getLearnerTest(levelId: string) {
+    const questions = await this.questionModel
+      .aggregate([{ $match: { levelId: oid(levelId), isActive: true } }, { $sample: { size: 5 } }])
+      .exec();
+    return questions.map((question) => ({
+      _id: question._id,
+      levelId: question.levelId,
+      questionText: question.questionText,
+      questionType: question.questionType,
+      options: (question.options ?? []).map((option: any) => ({ id: option.id, text: option.text })),
+      difficultyEstimate: question.difficultyEstimate,
+    }));
+  }
+
+  async evaluateLearnerTest(userId: string, dto: EvaluateTestDto) {
+    const answers = this.dedupe(dto.answers);
+    const questions = await this.questionModel
+      .find({ _id: { $in: [...answers.keys()].map(oid) }, levelId: oid(dto.levelId), isActive: true } as any)
+      .exec();
+
+    const score = questions.filter((question) => this.isCorrect(question, answers.get(question._id.toString()) ?? '')).length;
+    const total = questions.length;
+    const percentage = total > 0 ? (score / total) * 100 : 0;
+    let assignedLevelId = dto.levelId;
+
+    if (percentage < 60) {
+      const allLevels = await this.levelsService.findAll();
+      const index = allLevels.findIndex((level) => level._id.toString() === dto.levelId);
+      if (index > 0) assignedLevelId = allLevels[index - 1]._id.toString();
+    }
+
+    await this.usersService.updateUserLevel(userId, assignedLevelId);
+    return { score, total, percentage, passed: percentage >= 60, assignedLevelId };
+  }
+
+  // ---------------------------------------------------------------- Skill check (onboarding)
+
+  /** Up to 5 random active questions per skill, with answers removed. */
+  async getSkillQuiz(skillIds: string[]) {
+    return Promise.all(
+      skillIds.map(async (skillId) => {
+        const questions = await this.questionModel
+          .aggregate([{ $match: { levelId: oid(skillId), isActive: true } }, { $sample: { size: this.SKILL_QUIZ_SIZE } }])
+          .exec();
         return {
-            score,
-            total,
-            percentage,
-            passed: percentage >= 60,
-            assignedLevelId,
+          skillId,
+          questions: questions.map((question) => ({
+            _id: question._id,
+            questionText: question.questionText,
+            questionType: question.questionType,
+            options: (question.options ?? []).map((option: any) => ({ id: option.id, text: option.text })),
+            difficultyEstimate: question.difficultyEstimate,
+          })),
         };
+      }),
+    );
+  }
+
+  /**
+   * Grades the skill check and grants mastery for skills that pass.
+   * Every answer must be to an active question of that same skill, each question
+   * counts once, and the learner must answer as many questions as the check asked.
+   */
+  async evaluateSkillPlacement(learnerId: string, dto: SubmitSkillPlacementDto): Promise<SkillPlacementResult> {
+    const verdicts: SkillPlacementVerdict[] = [];
+    const masteredSkillIds: string[] = [];
+    const failedSkillIds: string[] = [];
+    const seenSkills = new Set<string>();
+
+    for (const { skillId, answers } of dto.results) {
+      if (seenSkills.has(skillId)) continue;
+      seenSkills.add(skillId);
+
+      const skillObjectId = oid(skillId);
+      const answerMap = this.dedupe(answers);
+      const questions = await this.questionModel
+        .find({ _id: { $in: [...answerMap.keys()].map(oid) }, levelId: skillObjectId, isActive: true } as any)
+        .exec();
+
+      const available = await this.questionModel.countDocuments({ levelId: skillObjectId, isActive: true } as any).exec();
+      const required = Math.min(this.SKILL_QUIZ_SIZE, available);
+      if (required === 0) continue;
+      if (questions.length < required) {
+        throw new BadRequestException(`Answer all ${required} questions for each skill you selected.`);
+      }
+
+      const correct = questions.filter((question) => this.isCorrect(question, answerMap.get(question._id.toString()) ?? '')).length;
+      const total = questions.length;
+      const percentage = Math.round((correct / total) * 100);
+      const passed = percentage >= this.PASSING_THRESHOLD;
+
+      let skillName = skillId;
+      try {
+        skillName = (await this.skillsService.findOne(skillId)).name;
+      } catch {
+        // skill deleted; keep the id as its name
+      }
+
+      if (passed) {
+        await this.skillMasteryService.grantSkill(learnerId, skillId, { source: MasterySource.PLACEMENT_TEST, score: percentage });
+        masteredSkillIds.push(skillId);
+      } else {
+        failedSkillIds.push(skillId);
+      }
+      verdicts.push({ skillId, skillName, score: correct, total, percentage, passed });
     }
 
-    // ─── Skill-based placement quiz ─────────────────────────────────────────────
-
-    /**
-     * For each requested skill, sample up to SKILL_QUIZ_SIZE active questions
-     * tagged with that skill and return them stripped of answers.
-     */
-    async getSkillQuiz(skillIds: string[]) {
-        const perSkill = await Promise.all(
-            skillIds.map(async (skillId) => {
-                const questions = await this.questionModel.aggregate([
-                    {
-                        $match: {
-                            levelId: new Types.ObjectId(skillId),
-                            isActive: true,
-                        },
-                    },
-                    { $sample: { size: this.SKILL_QUIZ_SIZE } },
-                ]).exec();
-
-                return {
-                    skillId,
-                    questions: questions.map((q) => ({
-                        _id: q._id,
-                        questionText: q.questionText,
-                        questionType: q.questionType,
-                        options: (q.options ?? []).map((o: any) => ({ id: o.id, text: o.text })),
-                        difficultyEstimate: q.difficultyEstimate,
-                    })),
-                };
-            }),
-        );
-
-        return perSkill;
-    }
-
-    /**
-     * Score each skill quiz, write LearnerSkillMastery for skills that pass,
-     * and return a per-skill verdict plus the full mastery snapshot.
-     */
-    async evaluateSkillPlacement(
-        learnerId: string,
-        dto: SubmitSkillPlacementDto,
-    ): Promise<SkillPlacementResult> {
-        const masteredSkillIds: string[] = [];
-        const failedSkillIds: string[] = [];
-
-        const verdicts = await Promise.all(
-            dto.results.map(async ({ skillId, answers }) => {
-                let correct = 0;
-
-                for (const ans of answers) {
-                    const q = await this.questionModel.findById(ans.questionId).exec();
-                    if (!q) continue;
-
-                    if (q.questionType === QuestionType.MULTIPLE_CHOICE) {
-                        const correctOpt = q.options.find((o) => o.isCorrect);
-                        if (correctOpt && correctOpt.id === ans.answer) correct++;
-                    } else if (q.questionType === QuestionType.FILL_IN_THE_GAP) {
-                        if (
-                            q.correctAnswer &&
-                            q.correctAnswer.toLowerCase().trim() ===
-                                ans.answer.toLowerCase().trim()
-                        ) {
-                            correct++;
-                        }
-                    }
-                }
-
-                const total = answers.length;
-                const percentage = total > 0 ? Math.round((correct / total) * 100) : 0;
-                const passed = percentage >= this.PASSING_THRESHOLD;
-
-                // Fetch skill name for the verdict
-                let skillName = skillId;
-                try {
-                    const skill = await this.skillsService.findOne(skillId);
-                    skillName = skill.name;
-                } catch {
-                    // skill not found — use id as fallback
-                }
-
-                if (passed) {
-                    await this.skillMasteryService.grantSkill(learnerId, skillId, {
-                        source: MasterySource.PLACEMENT_TEST,
-                        score: percentage,
-                    });
-                    masteredSkillIds.push(skillId);
-                } else {
-                    failedSkillIds.push(skillId);
-                }
-
-                return { skillId, skillName, score: correct, total, percentage, passed };
-            }),
-        );
-
-        return { verdicts, masteredSkillIds, failedSkillIds };
-    }
+    await this.usersService.markOnboardingComplete(learnerId);
+    return { verdicts, masteredSkillIds, failedSkillIds };
+  }
 }

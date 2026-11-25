@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Schema as MongooseSchema } from 'mongoose';
+import { HydratedDocument, Types, Schema as MongooseSchema } from 'mongoose';
 
 export type LessonDocument = HydratedDocument<Lesson>;
 
@@ -12,10 +12,10 @@ export enum ContentType {
 @Schema({ timestamps: true })
 export class Lesson {
     @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Section', required: true })
-    sectionId: MongooseSchema.Types.ObjectId;
+    sectionId: Types.ObjectId;
 
     @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Course', required: true })
-    courseId: MongooseSchema.Types.ObjectId;
+    courseId: Types.ObjectId;
 
     @Prop({ required: true, trim: true })
     title: string;
@@ -52,7 +52,7 @@ export class Lesson {
     estimatedDuration?: number; // minutes
 
     @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Assessment' })
-    assessmentId?: MongooseSchema.Types.ObjectId;
+    assessmentId?: Types.ObjectId;
 }
 
 export const LessonSchema = SchemaFactory.createForClass(Lesson);

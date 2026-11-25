@@ -1,12 +1,12 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Schema as MongooseSchema } from 'mongoose';
+import { HydratedDocument, Types, Schema as MongooseSchema } from 'mongoose';
 
 export type SectionDocument = HydratedDocument<Section>;
 
 @Schema({ timestamps: true })
 export class Section {
     @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Course', required: true })
-    courseId: MongooseSchema.Types.ObjectId;
+    courseId: Types.ObjectId;
 
     @Prop({ required: true, trim: true })
     title: string;

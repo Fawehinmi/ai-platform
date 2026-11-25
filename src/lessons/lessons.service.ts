@@ -1,136 +1,156 @@
-import {
-    BadRequestException,
-    Injectable,
-    NotFoundException,
-} from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
-import { v2 as cloudinary } from 'cloudinary';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Lesson, LessonDocument } from './lesson.schema';
+import { InjectModel } from '@nestjs/mongoose';
+import { v2 as cloudinary } from 'cloudinary';
+import { Model, Types } from 'mongoose';
 import { Assessment } from '../assessments/assessment.schema';
-import { CreateLessonDto, UpdateLessonDto, ReorderItemDto } from './lessons.dto';
+import { QuizAttempt } from '../assessments/quiz-attempt.schema';
+import { Enrollment } from '../enrollments/enrollment.schema';
+import { PlacementQuestion } from '../placement-questions/placement-question.schema';
+import { Lesson, LessonDocument } from './lesson.schema';
+import { CreateLessonDto, ReorderItemDto, UpdateLessonDto } from './lessons.dto';
+
+const oid = (id: string) => new Types.ObjectId(id);
+const STAFF_ROLES = ['ADMIN', 'INSTRUCTOR'];
+const CONTENT_FIELDS = ['videoUrl', 'textContent', 'fileUrl'];
 
 @Injectable()
 export class LessonsService {
-    constructor(
-        @InjectModel(Lesson.name) private readonly lessonModel: Model<LessonDocument>,
-        @InjectModel(Assessment.name) private readonly assessmentModel: Model<any>,
-        private readonly configService: ConfigService,
-    ) {
-        cloudinary.config({
-            cloud_name: this.configService.get<string>('cloudinary.cloudName'),
-            api_key: this.configService.get<string>('cloudinary.apiKey'),
-            api_secret: this.configService.get<string>('cloudinary.apiSecret'),
-        });
+  constructor(
+    @InjectModel(Lesson.name) private readonly lessonModel: Model<LessonDocument>,
+    @InjectModel(Assessment.name) private readonly assessmentModel: Model<any>,
+    @InjectModel(PlacementQuestion.name) private readonly questionModel: Model<any>,
+    @InjectModel(QuizAttempt.name) private readonly attemptModel: Model<any>,
+    @InjectModel(Enrollment.name) private readonly enrollmentModel: Model<any>,
+    private readonly configService: ConfigService,
+  ) {
+    cloudinary.config({
+      cloud_name: this.configService.get<string>('cloudinary.cloudName'),
+      api_key: this.configService.get<string>('cloudinary.apiKey'),
+      api_secret: this.configService.get<string>('cloudinary.apiSecret'),
+    });
+  }
+
+  // ---------------------------------------------------------------- Admin
+
+  async findBySection(sectionId: string): Promise<LessonDocument[]> {
+    return this.lessonModel.find({ sectionId: oid(sectionId) }).sort({ order: 1 }).exec();
+  }
+
+  async findOne(id: string): Promise<LessonDocument> {
+    const lesson = await this.lessonModel.findById(id).exec();
+    if (!lesson) throw new NotFoundException('This lesson does not exist.');
+    return lesson;
+  }
+
+  async create(sectionId: string, courseId: string, dto: CreateLessonDto): Promise<LessonDocument> {
+    return this.lessonModel.create({
+      ...dto,
+      sectionId: oid(sectionId),
+      courseId: oid(courseId),
+    });
+  }
+
+  async update(id: string, dto: UpdateLessonDto): Promise<LessonDocument> {
+    if (dto.isPublished === true) {
+      const existing = await this.lessonModel.findById(id).exec();
+      if (!existing) throw new NotFoundException('This lesson does not exist.');
+      const hasContent = [
+        dto.videoUrl ?? existing.videoUrl,
+        dto.textContent ?? existing.textContent,
+        dto.fileUrl ?? existing.fileUrl,
+      ].some((value) => typeof value === 'string' && value.trim() !== '');
+      if (!hasContent) {
+        throw new BadRequestException('Add content to the lesson before publishing it.');
+      }
     }
+    const lesson = await this.lessonModel.findByIdAndUpdate(id, { $set: dto }, { new: true, runValidators: true }).exec();
+    if (!lesson) throw new NotFoundException('This lesson does not exist.');
+    return lesson;
+  }
 
-    async findBySection(sectionId: string): Promise<LessonDocument[]> {
-        return this.lessonModel
-            .find({ sectionId: new Types.ObjectId(sectionId) as any })
-            .sort({ order: 1 })
-            .exec();
+  /** Deletes the lesson with its quiz, the quiz's questions and everyone's attempts. */
+  async remove(id: string): Promise<void> {
+    const lesson = await this.lessonModel.findById(id).exec();
+    if (!lesson) throw new NotFoundException('This lesson does not exist.');
+
+    const assessments = await this.assessmentModel.find({ lessonId: lesson._id }).select('_id').lean().exec();
+    const assessmentIds = assessments.map((assessment: { _id: Types.ObjectId }) => assessment._id);
+    if (assessmentIds.length) {
+      await this.questionModel.deleteMany({ assessmentId: { $in: assessmentIds } }).exec();
+      await this.attemptModel.deleteMany({ assessmentId: { $in: assessmentIds } }).exec();
+      await this.assessmentModel.deleteMany({ _id: { $in: assessmentIds } }).exec();
     }
+    await this.lessonModel.findByIdAndDelete(id).exec();
+  }
 
-    async findOne(id: string): Promise<LessonDocument> {
-        const lesson = await this.lessonModel.findById(id).exec();
-        if (!lesson) throw new NotFoundException(`Lesson ${id} not found`);
-        return lesson;
+  async reorder(sectionId: string, items: ReorderItemDto[]): Promise<void> {
+    await this.lessonModel.bulkWrite(
+      items.map(({ id, order }) => ({
+        updateOne: { filter: { _id: oid(id), sectionId: oid(sectionId) } as any, update: { $set: { order } } },
+      })) as any,
+    );
+  }
+
+  async uploadFile(lessonId: string, file: Express.Multer.File, fileType: 'video' | 'file'): Promise<LessonDocument> {
+    const lesson = await this.lessonModel.findById(lessonId).exec();
+    if (!lesson) throw new NotFoundException('This lesson does not exist.');
+
+    const uploadResult = await new Promise<any>((resolve, reject) => {
+      const uploadStream = cloudinary.uploader.upload_stream(
+        { resource_type: fileType === 'video' ? 'video' : 'raw', folder: `ai-bbi/lessons/${lessonId}` },
+        (error, result) => (error ? reject(error) : resolve(result)),
+      );
+      uploadStream.end(file.buffer);
+    });
+
+    const updateData =
+      fileType === 'video'
+        ? { videoUrl: uploadResult.secure_url, videoDuration: Math.round(uploadResult.duration ?? 0) }
+        : { fileUrl: uploadResult.secure_url };
+
+    const updated = await this.lessonModel.findByIdAndUpdate(lessonId, { $set: updateData }, { new: true }).exec();
+    return updated!;
+  }
+
+  // ---------------------------------------------------------------- Learners
+
+  /**
+   * Published lessons of a section. Content (video, text, file) is only included for
+   * enrolled learners, free preview lessons, and staff.
+   */
+  async findPublishedForLearner(sectionId: string, userId: string, role?: string) {
+    const lessons = await this.lessonModel.find({ sectionId: oid(sectionId), isPublished: true }).sort({ order: 1 }).lean().exec();
+    if (lessons.length === 0) return [];
+
+    const canSeeAll = await this.canSeeContent(userId, role, lessons[0].courseId.toString());
+    return lessons.map((lesson) => (canSeeAll || lesson.isFree ? lesson : this.hideContent(lesson)));
+  }
+
+  async findOneForLearner(lessonId: string, userId: string, role?: string) {
+    const lesson = await this.lessonModel.findById(lessonId).lean().exec();
+    const staff = Boolean(role && STAFF_ROLES.includes(role));
+    if (!lesson || (!lesson.isPublished && !staff)) {
+      throw new NotFoundException('This lesson is not available.');
     }
-
-    async create(
-        sectionId: string,
-        courseId: string,
-        dto: CreateLessonDto,
-    ): Promise<LessonDocument> {
-        return this.lessonModel.create({
-            ...dto,
-            sectionId: new Types.ObjectId(sectionId) as any,
-            courseId: new Types.ObjectId(courseId) as any,
-        });
+    if (staff || lesson.isFree || (await this.isEnrolled(userId, lesson.courseId.toString()))) {
+      return lesson;
     }
+    return this.hideContent(lesson);
+  }
 
-    async update(id: string, dto: UpdateLessonDto): Promise<LessonDocument> {
-        // Validate publish rule: cannot publish without content
-        if (dto.isPublished === true) {
-            const existing = await this.lessonModel.findById(id).exec();
-            if (!existing) throw new NotFoundException(`Lesson ${id} not found`);
-            const hasContent =
-                dto.videoUrl ?? existing.videoUrl ??
-                dto.textContent ?? existing.textContent ??
-                dto.fileUrl ?? existing.fileUrl;
-            if (!hasContent) {
-                throw new BadRequestException(
-                    'Cannot publish lesson without content (videoUrl, textContent, or fileUrl)',
-                );
-            }
-        }
-        const lesson = await this.lessonModel
-            .findByIdAndUpdate(id, { $set: dto }, { new: true, runValidators: true })
-            .exec();
-        if (!lesson) throw new NotFoundException(`Lesson ${id} not found`);
-        return lesson;
-    }
+  private async canSeeContent(userId: string, role: string | undefined, courseId: string): Promise<boolean> {
+    if (role && STAFF_ROLES.includes(role)) return true;
+    return this.isEnrolled(userId, courseId);
+  }
 
-    async remove(id: string): Promise<void> {
-        const lesson = await this.lessonModel.findById(id).exec();
-        if (!lesson) throw new NotFoundException(`Lesson ${id} not found`);
+  private async isEnrolled(userId: string, courseId: string): Promise<boolean> {
+    return Boolean(await this.enrollmentModel.exists({ userId: oid(userId), courseId: oid(courseId) }));
+  }
 
-        // Delete linked assessment if any
-        if (lesson.assessmentId) {
-            await this.assessmentModel
-                .findByIdAndDelete(lesson.assessmentId)
-                .exec();
-        }
-        await this.lessonModel.findByIdAndDelete(id).exec();
-    }
-
-    async reorder(sectionId: string, items: ReorderItemDto[]): Promise<void> {
-        const bulkOps = items.map(({ id, order }) => ({
-            updateOne: {
-                filter: {
-                    _id: new Types.ObjectId(id),
-                    sectionId: new Types.ObjectId(sectionId),
-                } as any,
-                update: { $set: { order } },
-            },
-        }));
-        await this.lessonModel.bulkWrite(bulkOps as any);
-    }
-
-    async uploadFile(
-        lessonId: string,
-        file: Express.Multer.File,
-        fileType: 'video' | 'file',
-    ): Promise<LessonDocument> {
-        const lesson = await this.lessonModel.findById(lessonId).exec();
-        if (!lesson) throw new NotFoundException(`Lesson ${lessonId} not found`);
-
-        const resourceType = fileType === 'video' ? 'video' : 'raw';
-
-        // Upload buffer to Cloudinary
-        const uploadResult = await new Promise<any>((resolve, reject) => {
-            const uploadStream = cloudinary.uploader.upload_stream(
-                {
-                    resource_type: resourceType,
-                    folder: `aiwiz/lessons/${lessonId}`,
-                },
-                (error, result) => {
-                    if (error) return reject(error);
-                    resolve(result);
-                },
-            );
-            uploadStream.end(file.buffer);
-        });
-
-        const updateData: Partial<LessonDocument> =
-            fileType === 'video'
-                ? { videoUrl: uploadResult.secure_url, videoDuration: Math.round(uploadResult.duration ?? 0) } as any
-                : { fileUrl: uploadResult.secure_url } as any;
-
-        const updated = await this.lessonModel
-            .findByIdAndUpdate(lessonId, { $set: updateData }, { new: true })
-            .exec();
-        return updated!;
-    }
+  private hideContent<T extends object>(lesson: T): T & { contentLocked: true } {
+    const copy = { ...lesson } as Record<string, unknown>;
+    for (const field of CONTENT_FIELDS) delete copy[field];
+    return { ...(copy as T), contentLocked: true };
+  }
 }
