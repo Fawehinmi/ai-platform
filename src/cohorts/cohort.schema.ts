@@ -6,6 +6,7 @@ export type CohortDocument = HydratedDocument<Cohort>;
 
 export enum CohortStatus {
   PLANNED = 'planned',
+  /** Accepting applications */
   OPEN = 'open',
   RUNNING = 'running',
   COMPLETED = 'completed',
@@ -52,6 +53,17 @@ export class Cohort {
 
   @Prop({ default: '' })
   notes: string;
+
+  /** Full price of a place in naira. 0 means free. */
+  @Prop({ default: 0, min: 0 })
+  price: number;
+
+  /**
+   * 1 means pay in full. 2 or 3 splits the price into equal parts:
+   * the first secures the place, the rest fall due monthly from the start date.
+   */
+  @Prop({ default: 1, min: 1, max: 3 })
+  instalmentCount: number;
 }
 
 export const CohortSchema = SchemaFactory.createForClass(Cohort);

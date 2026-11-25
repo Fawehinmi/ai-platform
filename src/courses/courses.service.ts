@@ -117,7 +117,7 @@ export class CoursesService {
 
   async update(user: AuthUser, id: string, dto: UpdateCourseDto) {
     const access = await this.access.assertCourse(user, id, 'instructor');
-    if (access === 'instructor' && (dto.price !== undefined || dto.isPublished !== undefined)) {
+    if (access === 'instructor' && (dto.price !== undefined || dto.isPublished !== undefined || dto.programmeOnly !== undefined)) {
       throw new ForbiddenException("Only an admin or this programme's coordinator can change the price or publish the course.");
     }
 

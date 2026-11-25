@@ -85,6 +85,24 @@ export class Programme {
 
   @Prop({ default: 1 })
   order: number;
+
+  // ---------------------------------------------------------------- Self-paced option
+
+  /** When true, anyone can pay and start the programme on their own, without applying. */
+  @Prop({ default: false })
+  selfPacedOpen: boolean;
+
+  /** Self-paced price in naira. 0 means free. */
+  @Prop({ default: 0, min: 0 })
+  selfPacedPrice: number;
+
+  /** How long self-paced access lasts, in months */
+  @Prop({ default: 12, min: 1, max: 60 })
+  accessMonths: number;
+
+  /** Price to extend access by another period once it ends. 0 means renewal isn't offered. */
+  @Prop({ default: 0, min: 0 })
+  renewalPrice: number;
 }
 
 export const ProgrammeSchema = SchemaFactory.createForClass(Programme);

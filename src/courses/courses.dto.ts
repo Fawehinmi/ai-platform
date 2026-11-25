@@ -55,6 +55,10 @@ export class UpdateCourseDto {
   @IsOptional() @IsBoolean()
   isPublished?: boolean;
 
+  /** Only students of the course's programme can take it */
+  @IsOptional() @IsBoolean()
+  programmeOnly?: boolean;
+
   @IsOptional() @IsArray() @IsMongoId({ each: true })
   requiredSkills?: string[];
 

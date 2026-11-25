@@ -2,7 +2,9 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { CourseAccessService } from '../access/course-access.service';
+import { Application } from '../applications/application.schema';
 import { AuthUser } from '../auth/auth-user';
+import { ProgrammeEnrollment } from '../programme-enrollments/programme-enrollment.schema';
 import { LearningMode, Programme } from '../programmes/programme.schema';
 import { UserRole } from '../users/roles';
 import { User } from '../users/users.schema';
@@ -18,6 +20,8 @@ export class CohortsService {
     @InjectModel(Cohort.name) private readonly cohortModel: Model<CohortDocument>,
     @InjectModel(Programme.name) private readonly programmeModel: Model<any>,
     @InjectModel(User.name) private readonly userModel: Model<any>,
+    @InjectModel(Application.name) private readonly applicationModel: Model<any>,
+    @InjectModel(ProgrammeEnrollment.name) private readonly enrollmentModel: Model<any>,
     private readonly access: CourseAccessService,
   ) {}
 
@@ -100,9 +104,22 @@ export class CohortsService {
     return this.findOne(user, id);
   }
 
+  /** Only cohorts nobody has applied to can be deleted. Others can be cancelled. */
   async remove(id: string): Promise<void> {
-    const result = await this.cohortModel.findByIdAndDelete(id).exec();
-    if (!result) throw new NotFoundException('This cohort does not exist.');
+    const cohort = await this.cohortModel.findById(id).select('_id').lean().exec();
+    if (!cohort) throw new NotFoundException('This cohort does not exist.');
+
+    const [applications, learners] = await Promise.all([
+      this.applicationModel.countDocuments({ cohortId: cohort._id }).exec(),
+      this.enrollmentModel.countDocuments({ cohortId: cohort._id }).exec(),
+    ]);
+    if (applications > 0 || learners > 0) {
+      throw new BadRequestException(
+        `This cohort has ${applications} application${applications === 1 ? '' : 's'} and ${learners} learner${learners === 1 ? '' : 's'}. Set its status to Cancelled instead, so their records are kept.`,
+      );
+    }
+
+    await this.cohortModel.findByIdAndDelete(id).exec();
     this.access.clearCache();
   }
 

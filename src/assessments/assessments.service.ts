@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Enrollment } from '../enrollments/enrollment.schema';
+import { LearnerAccessService } from '../learner-access/learner-access.service';
 import { Lesson } from '../lessons/lesson.schema';
 import { PlacementQuestion, PlacementQuestionDocument, QuestionType } from '../placement-questions/placement-question.schema';
 import { hasAnyRole, UserRole } from '../users/roles';
@@ -20,6 +21,7 @@ export class AssessmentsService {
     @InjectModel(PlacementQuestion.name) private readonly questionModel: Model<PlacementQuestionDocument>,
     @InjectModel(QuizAttempt.name) private readonly attemptModel: Model<QuizAttemptDocument>,
     @InjectModel(Enrollment.name) private readonly enrollmentModel: Model<any>,
+    private readonly learnerAccess: LearnerAccessService,
   ) {}
 
   // ---------------------------------------------------------------- Staff (access is checked in the controller)
@@ -150,7 +152,7 @@ export class AssessmentsService {
   /** Only enrolled learners and staff can open or submit a course's quizzes. */
   private async assertCanTake(assessment: AssessmentDocument, userId: string, roles?: readonly string[]): Promise<void> {
     if (hasAnyRole(roles, STAFF_ROLES)) return;
-    const enrolled = await this.enrollmentModel.exists({ userId: oid(userId), courseId: assessment.courseId });
+    const enrolled = (await this.learnerAccess.check(userId, assessment.courseId.toString())).allowed;
     if (!enrolled) throw new ForbiddenException('Enroll in this course to take its quizzes.');
   }
 

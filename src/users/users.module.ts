@@ -10,7 +10,8 @@ import { User, UserSchema } from './users.schema';
 import { UsersService } from './users.service';
 
 /**
- * Global, because AuthGuard (used by every module) needs AccountAccessService.
+ * Global, because AuthGuard (used by every module) needs AccountAccessService,
+ * and programme enrollments issue student IDs through UserManagementService.
  */
 @Global()
 @Module({
@@ -22,6 +23,6 @@ import { UsersService } from './users.service';
   ],
   providers: [UsersService, AccountAccessService, UserManagementService, MailService],
   controllers: [UsersController, AdminUsersController],
-  exports: [UsersService, AccountAccessService],
+  exports: [UsersService, AccountAccessService, UserManagementService, MailService],
 })
 export class UsersModule {}

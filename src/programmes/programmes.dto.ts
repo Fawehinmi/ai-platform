@@ -2,12 +2,15 @@ import {
   ArrayMaxSize,
   ArrayNotEmpty,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsInt,
   IsNotEmpty,
+  IsNumber,
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -48,6 +51,18 @@ class ProgrammeFieldsDto {
 
   @IsOptional() @IsInt() @Min(1)
   order?: number;
+
+  @IsOptional() @IsBoolean()
+  selfPacedOpen?: boolean;
+
+  @IsOptional() @IsNumber({}, { message: 'Enter the self-paced price as a number.' }) @Min(0)
+  selfPacedPrice?: number;
+
+  @IsOptional() @IsInt({ message: 'Enter the access period in whole months.' }) @Min(1) @Max(60)
+  accessMonths?: number;
+
+  @IsOptional() @IsNumber({}, { message: 'Enter the renewal price as a number.' }) @Min(0)
+  renewalPrice?: number;
 }
 
 export class CreateProgrammeDto extends ProgrammeFieldsDto {

@@ -18,6 +18,9 @@ import { ProviderAuthDto, SignInDto, SignUpDto, VerifyOtpDto } from './auth.dto'
 
 const OTP_TTL_MS = 10 * 60 * 1000;
 const MAX_OTP_ATTEMPTS = 5;
+/** Accounts made by the seed script sign in with this code. Never outside development. */
+const TEST_CODE = process.env.TEST_SIGNIN_CODE || '123456';
+const TEST_ACCOUNT = /@aibbi\.test$/;
 
 interface OtpRecord {
   otpHash?: string;
@@ -43,7 +46,7 @@ export class AuthService {
       throw new ConflictException('An account already uses this email. Sign in instead.');
     }
 
-    const otp = this.generateOtp();
+    const otp = this.generateOtp(email);
     await this.usersService.createOrUpdateUnverified(
       email,
       firstName.trim(),
@@ -66,7 +69,7 @@ export class AuthService {
       throw new ForbiddenException('This account has been deactivated. Contact support for help.');
     }
 
-    const otp = this.generateOtp();
+    const otp = this.generateOtp(dto.email);
     user.otpHash = await bcrypt.hash(otp, 10);
     user.otpExpiresAt = new Date(Date.now() + OTP_TTL_MS);
     user.otpAttempts = 0;
@@ -144,14 +147,35 @@ export class AuthService {
     return this.issueToken(newUser, true);
   }
 
-  private generateOtp(): string {
+  private isDevelopment(): boolean {
+    return process.env.NODE_ENV !== 'production';
+  }
+
+  /** Seed accounts on the reserved aibbi.test domain, outside production only */
+  private isTestAccount(email: string): boolean {
+    return this.isDevelopment() && TEST_ACCOUNT.test(email.trim().toLowerCase());
+  }
+
+  private generateOtp(email: string): string {
+    if (this.isTestAccount(email)) return TEST_CODE;
     return randomInt(100000, 1000000).toString();
   }
 
   private async sendCode(email: string, otp: string): Promise<void> {
+    if (this.isTestAccount(email)) {
+      this.logger.log(`Test account ${email}: sign in with code ${TEST_CODE}`);
+      return;
+    }
+    if (this.isDevelopment() && process.env.LOG_SIGNIN_CODES === 'true') {
+      this.logger.warn(`Sign-in code for ${email}: ${otp} (shown because LOG_SIGNIN_CODES=true, never in production)`);
+    }
     try {
       await this.mailService.sendOtp(email, otp);
     } catch (error) {
+      if (this.isDevelopment()) {
+        this.logger.warn(`Email isn't working, so here is the sign-in code for ${email}: ${otp} (shown only outside production)`);
+        return;
+      }
       this.logger.error(`Could not send a code to ${email}`, (error as Error)?.stack);
       throw new ServiceUnavailableException("We couldn't send the email. Try again in a minute.");
     }

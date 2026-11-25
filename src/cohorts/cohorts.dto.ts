@@ -1,4 +1,4 @@
-import { IsDateString, IsEnum, IsInt, IsMongoId, IsNotEmpty, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { IsDateString, IsEnum, IsInt, IsMongoId, IsNotEmpty, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { LearningMode } from '../programmes/programme.schema';
 import { CohortStatus } from './cohort.schema';
 
@@ -26,6 +26,12 @@ class CohortFieldsDto {
 
   @IsOptional() @IsString() @MaxLength(2000)
   notes?: string;
+
+  @IsOptional() @IsNumber({}, { message: 'Enter the price as a number.' }) @Min(0)
+  price?: number;
+
+  @IsOptional() @IsInt() @Min(1) @Max(3, { message: 'A place can be paid in at most 3 instalments.' })
+  instalmentCount?: number;
 }
 
 export class CreateCohortDto extends CohortFieldsDto {

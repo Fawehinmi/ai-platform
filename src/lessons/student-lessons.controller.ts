@@ -25,4 +25,11 @@ export class StudentLessonDetailsController {
   findOne(@Req() req: AuthRequest, @Param('lessonId') lessonId: string) {
     return this.lessonsService.findOneForLearner(lessonId, req.user.sub, req.user.roles);
   }
+
+  /** The solution to a coding exercise, asked for separately */
+  @Get(':lessonId/solution')
+  @HttpCode(HttpStatus.OK)
+  solution(@Req() req: AuthRequest, @Param('lessonId') lessonId: string) {
+    return this.lessonsService.getSolution(lessonId, req.user.sub, req.user.roles);
+  }
 }

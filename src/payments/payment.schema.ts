@@ -5,6 +5,14 @@ export type PaymentDocument = HydratedDocument<Payment>;
 
 export enum PaymentType {
   COURSE = 'course',
+  PROGRAMME = 'programme',
+}
+
+export enum PaymentPurpose {
+  /** A full payment or one part of an instalment plan */
+  INSTALMENT = 'instalment',
+  /** Extends programme access by another period */
+  RENEWAL = 'renewal',
 }
 
 export enum PaymentStatus {
@@ -19,16 +27,32 @@ export class Payment {
   @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'User', required: true })
   userId: Types.ObjectId;
 
+  @Prop({ type: String, enum: Object.values(PaymentType), default: PaymentType.COURSE, required: true })
+  type: PaymentType;
+
+  // Course payments
   @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Course', default: null })
   courseId: Types.ObjectId;
 
-  @Prop({
-    type: String,
-    enum: Object.values(PaymentType),
-    default: PaymentType.COURSE,
-    required: true,
-  })
-  type: PaymentType;
+  // Programme payments
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Programme', default: null })
+  programmeId?: Types.ObjectId | null;
+
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Cohort', default: null })
+  cohortId?: Types.ObjectId | null;
+
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'ProgrammeEnrollment', default: null })
+  programmeEnrollmentId?: Types.ObjectId | null;
+
+  @Prop({ type: String, enum: Object.values(PaymentPurpose), default: null })
+  purpose?: PaymentPurpose | null;
+
+  @Prop()
+  instalmentNumber?: number;
+
+  /** What the payment was for, e.g. "Applied AI Diploma, January 2027 cohort, part 1 of 3" */
+  @Prop({ default: '' })
+  description: string;
 
   @Prop({ required: true, unique: true, trim: true })
   reference: string;
@@ -40,17 +64,18 @@ export class Payment {
   @Prop({ default: 'NGN' })
   currency: string;
 
-  @Prop({
-    type: String,
-    enum: Object.values(PaymentStatus),
-    default: PaymentStatus.PENDING,
-  })
+  @Prop({ type: String, enum: Object.values(PaymentStatus), default: PaymentStatus.PENDING })
   status: PaymentStatus;
 
   @Prop()
   paidAt?: Date;
+
+  /** When the payment's effect (access, enrollment) was applied. Makes sure it happens once. */
+  @Prop()
+  appliedAt?: Date;
 }
 
 export const PaymentSchema = SchemaFactory.createForClass(Payment);
 PaymentSchema.index({ userId: 1, createdAt: -1 });
 PaymentSchema.index({ status: 1, createdAt: -1 });
+PaymentSchema.index({ programmeEnrollmentId: 1 });

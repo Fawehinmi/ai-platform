@@ -42,11 +42,19 @@ export class Course {
   @Prop({ type: MongooseSchema.Types.ObjectId, default: null })
   programmeLevelId?: Types.ObjectId | null;
 
+  /** When true, only students of the course's programme can take it. It can't be bought on its own. */
+  @Prop({ default: false })
+  programmeOnly: boolean;
+
   @Prop({ type: [{ type: MongooseSchema.Types.ObjectId, ref: 'User' }], default: [] })
   instructors: Types.ObjectId[];
 
   @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'User' })
   createdBy?: Types.ObjectId;
+
+  /** Grade weights (percent) and pass mark. Empty means the platform defaults from Settings. */
+  @Prop({ type: Object, default: null })
+  grading?: { weights: { quizzes: number; assignments: number; project: number; exam: number }; passMark: number } | null;
 }
 
 export const CourseSchema = SchemaFactory.createForClass(Course);

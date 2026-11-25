@@ -23,7 +23,7 @@ import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { ReorderBodyDto } from '../common/common.dto';
 import { UserRole } from '../users/roles';
-import { CreateLessonDto, UpdateLessonDto } from './lessons.dto';
+import { CreateLessonDto, LessonAttachmentDto, UpdateLessonAttachmentDto, UpdateLessonDto } from './lessons.dto';
 import { LessonsService } from './lessons.service';
 
 @UseGuards(AuthGuard, RolesGuard)
@@ -75,8 +75,33 @@ export class LessonsController {
     await this.lessonsService.remove(lessonId);
   }
 
+  @Post('lessons/:lessonId/attachments')
+  @HttpCode(HttpStatus.CREATED)
+  async addAttachment(@Req() req: AuthRequest, @Param('lessonId') lessonId: string, @Body() dto: LessonAttachmentDto) {
+    await this.access.assertLesson(req.user, lessonId);
+    return this.lessonsService.addAttachment(lessonId, dto);
+  }
+
+  @Patch('lessons/:lessonId/attachments/:attachmentId')
+  async updateAttachment(
+    @Req() req: AuthRequest,
+    @Param('lessonId') lessonId: string,
+    @Param('attachmentId') attachmentId: string,
+    @Body() dto: UpdateLessonAttachmentDto,
+  ) {
+    await this.access.assertLesson(req.user, lessonId);
+    return this.lessonsService.updateAttachment(lessonId, attachmentId, dto);
+  }
+
+  @Delete('lessons/:lessonId/attachments/:attachmentId')
+  async removeAttachment(@Req() req: AuthRequest, @Param('lessonId') lessonId: string, @Param('attachmentId') attachmentId: string) {
+    await this.access.assertLesson(req.user, lessonId);
+    return this.lessonsService.removeAttachment(lessonId, attachmentId);
+  }
+
+  /** Older server-side upload. New screens use /admin/uploads/sign and upload straight to Cloudinary. */
   @Post('lessons/:lessonId/upload')
-  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 500 * 1024 * 1024 } }))
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 } }))
   async upload(
     @Req() req: AuthRequest,
     @Param('lessonId') lessonId: string,

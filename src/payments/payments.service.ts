@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { Payment, PaymentDocument, PaymentStatus, PaymentType } from './payment.schema';
+import { Payment, PaymentDocument, PaymentPurpose, PaymentStatus, PaymentType } from './payment.schema';
 
-const oid = (id: string) => new Types.ObjectId(id);
+const oid = (id: string | Types.ObjectId) => new Types.ObjectId(id);
 
 @Injectable()
 export class PaymentsService {
@@ -13,7 +13,7 @@ export class PaymentsService {
     return this.paymentModel.findOne({ reference }).exec();
   }
 
-  /** Recorded when checkout starts, so the amount and buyer can be checked later. */
+  /** Course checkout started */
   createPending(userId: string, courseId: string, reference: string, amount: number): Promise<PaymentDocument> {
     return this.paymentModel.create({
       userId: oid(userId),
@@ -26,11 +26,35 @@ export class PaymentsService {
     });
   }
 
-  /**
-   * Marks a payment as paid. Returns true only for the call that actually changed it,
-   * so follow-up work (like referral rewards) runs exactly once even if the redirect
-   * and the webhook arrive at the same time.
-   */
+  /** Programme checkout started (self-paced, a cohort instalment, or a renewal) */
+  createPendingProgrammePayment(input: {
+    userId: string | Types.ObjectId;
+    programmeId: string | Types.ObjectId;
+    cohortId?: string | Types.ObjectId | null;
+    programmeEnrollmentId: string | Types.ObjectId;
+    purpose: PaymentPurpose;
+    instalmentNumber?: number;
+    reference: string;
+    amount: number;
+    description: string;
+  }): Promise<PaymentDocument> {
+    return this.paymentModel.create({
+      userId: oid(input.userId),
+      type: PaymentType.PROGRAMME,
+      programmeId: oid(input.programmeId),
+      cohortId: input.cohortId ? oid(input.cohortId) : null,
+      programmeEnrollmentId: oid(input.programmeEnrollmentId),
+      purpose: input.purpose,
+      instalmentNumber: input.instalmentNumber,
+      description: input.description,
+      reference: input.reference,
+      amount: input.amount,
+      currency: 'NGN',
+      status: PaymentStatus.PENDING,
+    });
+  }
+
+  /** Marks a payment as paid. Returns true only for the call that actually changed it. */
   async markSuccessful(reference: string, amountPaid: number): Promise<boolean> {
     const previous = await this.paymentModel
       .findOneAndUpdate(
@@ -41,7 +65,15 @@ export class PaymentsService {
     return previous !== null;
   }
 
-  /** For payments started before pending records existed. Returns true if newly recorded. */
+  /** Claims the right to apply a payment's effect. Returns true exactly once per payment. */
+  async markApplied(reference: string): Promise<boolean> {
+    const previous = await this.paymentModel
+      .findOneAndUpdate({ reference, status: PaymentStatus.SUCCESS, appliedAt: null }, { $set: { appliedAt: new Date() } })
+      .exec();
+    return previous !== null;
+  }
+
+  /** For course payments started before pending records existed. Returns true if newly recorded. */
   async recordSuccessful(userId: string, courseId: string, reference: string, amountPaid: number): Promise<boolean> {
     try {
       await this.paymentModel.create({
@@ -74,6 +106,8 @@ export class PaymentsService {
     return this.paymentModel
       .find({ userId: oid(userId), status: { $in: [PaymentStatus.SUCCESS, PaymentStatus.FAILED] } })
       .populate('courseId', 'title thumbnail')
+      .populate('programmeId', 'title slug')
+      .populate('cohortId', 'name')
       .sort({ createdAt: -1 })
       .exec();
   }
@@ -84,6 +118,8 @@ export class PaymentsService {
       .find()
       .populate('userId', 'firstName lastName email')
       .populate('courseId', 'title')
+      .populate('programmeId', 'title')
+      .populate('cohortId', 'name')
       .sort({ createdAt: -1 })
       .exec();
   }

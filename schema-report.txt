@@ -1,0 +1,692 @@
+
+## Activity (collection: activities, 1 documents)
+  courseId: ObjectId required ref=Course
+  sectionId: ObjectId required ref=Section
+  lessonId: ObjectId ref=Lesson default=null
+  title: String required
+  instructions: String default=""
+  kind: String required enum=["quiz","timed_test","final_exam","assignment","coding","lab_report","project"]
+  category: String required enum=["quizzes","assignments","project","exam"]
+  order: Number default=1
+  isPublished: Boolean default=false
+  isRequired: Boolean default=false
+  maxPoints: Number default=100
+  passPercent: Number default=60
+  questions: Array default=[]
+  questions.type: String required enum=["single_choice","multiple_choice","true_false","fill_gap","short_answer","long_answer"]
+  questions.text: String required
+  questions.options: Array default=[]
+  questions.options.id: String required
+  questions.options.text: String required
+  questions.options.isCorrect: Boolean default=false
+  questions.acceptedAnswers: Array default=[]
+  questions.keywords: Array default=[]
+  questions.points: Number default=1
+  questions.explanation: String default=""
+  questions._id: ObjectId
+  timeLimitMinutes: Number default=null
+  maxAttempts: Number default=0
+  shuffleQuestions: Boolean default=false
+  revealAnswers: String enum=["after_submit","after_close","never"] default="after_submit"
+  opensWeek: Number default=null
+  dueWeek: Number default=null
+  dueDayOffset: Number default=4
+  dueTime: String default="23:59"
+  submission.allowFiles: Boolean default=true
+  submission.allowLinks: Boolean default=true
+  submission.allowText: Boolean default=true
+  submission.acceptedFormats: Array default=[]
+  submission.maxFiles: Number default=5
+  rubric: Array default=[]
+  rubric.title: String required
+  rubric.description: String default=""
+  rubric.maxPoints: Number required
+  rubric.levels: Array default=[]
+  rubric.levels.label: String required
+  rubric.levels.points: Number required
+  rubric.levels.description: String default=""
+  rubric._id: ObjectId
+  latePolicy.allowLate: Boolean default=true
+  latePolicy.penaltyPerDay: Number default=10
+  latePolicy.maxPenalty: Number default=50
+  allowResubmission: Boolean default=true
+  selfPacedPeerReview: Boolean default=false
+  holdGrades: Boolean default=false
+  createdBy: ObjectId ref=User
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## ActivityAttempt (collection: activityattempts, 1 documents)
+  activityId: ObjectId required ref=Activity
+  courseId: ObjectId required ref=Course
+  userId: ObjectId required ref=User
+  attemptNumber: Number required
+  status: String enum=["in_progress","submitted","graded"] default="in_progress"
+  startedAt: Date required
+  deadlineAt: Date default=null
+  submittedAt: Date
+  autoSubmitted: Boolean default=false
+  questionOrder: Array default=[]
+  answers: Array default=[]
+  answers.questionId: ObjectId required
+  answers.value: Mixed default=null
+  answers.autoPoints: Number default=null
+  answers.manualPoints: Number default=null
+  answers.correct: Boolean default=null
+  answers.feedback: String default=""
+  score: Number default=0
+  maxScore: Number default=0
+  percent: Number default=0
+  needsMarking: Boolean default=false
+  passed: Boolean default=null
+  released: Boolean default=false
+  gradedBy: ObjectId ref=User default=null
+  gradedAt: Date
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## Announcement (collection: announcements, 1 documents)
+  title: String required
+  body: String required
+  scope: String required enum=["course","cohort","programme","everyone"]
+  courseId: ObjectId ref=Course default=null
+  cohortId: ObjectId ref=Cohort default=null
+  programmeId: ObjectId ref=Programme default=null
+  audienceLabel: String default=""
+  authorId: ObjectId required ref=User
+  pinned: Boolean default=false
+  emailed: Boolean default=true
+  recipientsCount: Number default=0
+  editedAt: Date default=null
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## Application (collection: applications, 1 documents)
+  userId: ObjectId required ref=User
+  programmeId: ObjectId required ref=Programme
+  cohortId: ObjectId required ref=Cohort
+  status: String enum=["placement","under_review","admitted","enrolled","waitlisted","rejected","withdrawn","offer_expired"] default="placement"
+  answers: Embedded
+  answers.phone: String default=""
+  answers.location: String default=""
+  answers.education: String default=""
+  answers.occupation: String default=""
+  answers.programmingExperience: String enum=["none","beginner","intermediate","advanced"] default="none"
+  answers.motivation: String default=""
+  answers.howHeard: String default=""
+  placement: Embedded default=null
+  placement.takenAt: Date
+  placement.skipped: Boolean default=false
+  placement.verdicts: Array default=[]
+  placement.verdicts.skillId: ObjectId required
+  placement.verdicts.skillName: String default=""
+  placement.verdicts.levelId: ObjectId
+  placement.verdicts.correct: Number default=0
+  placement.verdicts.total: Number default=0
+  placement.verdicts.percentage: Number default=0
+  placement.verdicts.passed: Boolean default=false
+  placement.recommendedLevelId: ObjectId default=null
+  startLevelId: ObjectId default=null
+  offerExpiresAt: Date
+  programmeEnrollmentId: ObjectId ref=ProgrammeEnrollment default=null
+  decidedBy: ObjectId ref=User default=null
+  decidedAt: Date
+  staffNote: String default=""
+  messageToApplicant: String default=""
+  submittedAt: Date
+  withdrawnAt: Date
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## Assessment (collection: assessments, 2 documents)
+  lessonId: ObjectId required ref=Lesson
+  courseId: ObjectId required ref=Course
+  type: String required enum=["quiz","assignment"]
+  title: String required
+  instructions: String
+  questions: Array ref=PlacementQuestion default=[]
+  passMark: Number default=70
+  isRequired: Boolean default=false
+  dueInDays: Number
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## AttendanceRecord (collection: attendancerecords, 1 documents)
+  sessionId: ObjectId required ref=ClassSession
+  cohortId: ObjectId required ref=Cohort
+  userId: ObjectId required ref=User
+  status: String required enum=["present","late","absent","excused"]
+  method: String enum=["register","check_in"] default="register"
+  markedBy: ObjectId ref=User default=null
+  note: String default=""
+  checkedInAt: Date
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## ClassSession (collection: classsessions, 1 documents)
+  cohortId: ObjectId required ref=Cohort
+  programmeId: ObjectId required ref=Programme
+  courseId: ObjectId ref=Course default=null
+  title: String required
+  description: String default=""
+  startsAt: Date required
+  endsAt: Date required
+  mode: String enum=["online","physical","hybrid"] default="online"
+  meetingUrl: String default=""
+  venue: String default=""
+  recordingUrl: String default=""
+  materialsUrl: String default=""
+  instructors: Array ref=User default=[]
+  status: String enum=["scheduled","cancelled"] default="scheduled"
+  cancelReason: String default=""
+  checkInCode: String
+  checkInClosesAt: Date
+  createdBy: ObjectId ref=User
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## Cohort (collection: cohorts, 1 documents)
+  programmeId: ObjectId required ref=Programme
+  name: String required
+  startDate: Date required
+  endDate: Date
+  applicationDeadline: Date
+  mode: String enum=["online","hybrid","physical"] default="online"
+  venue: String default=""
+  meetingInfo: String default=""
+  capacity: Number
+  coordinators: Array ref=User default=[]
+  status: String enum=["planned","open","running","completed","cancelled"] default="planned"
+  notes: String default=""
+  price: Number default=0
+  instalmentCount: Number default=1
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## Counter (collection: counters, 1 documents)
+  key: String required unique
+  seq: Number default=0
+  _id: ObjectId
+
+## Course (collection: courses, 2 documents)
+  levelId: ObjectId required ref=LearnerLevel
+  title: String required
+  description: String
+  thumbnail: String
+  order: Number default=1
+  price: Number default=0
+  isPublished: Boolean default=false
+  requiredSkills: Array ref=Skill default=[]
+  grantedSkills: Array ref=Skill default=[]
+  programmeId: ObjectId ref=Programme default=null
+  programmeLevelId: ObjectId default=null
+  programmeOnly: Boolean default=false
+  instructors: Array ref=User default=[]
+  createdBy: ObjectId ref=User
+  grading: Mixed default=null
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## DeadlineReminder (collection: deadlinereminders, 0 documents)
+  activityId: ObjectId required ref=Activity
+  userId: ObjectId required ref=User
+  dueAt: Date required
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## DiscussionReply (collection: discussionreplies, 0 documents)
+  threadId: ObjectId required ref=DiscussionThread
+  authorId: ObjectId required ref=User
+  body: String required
+  staffLabel: String default=null
+  helpfulBy: Array ref=User default=[]
+  helpfulCount: Number default=0
+  hidden: Boolean default=false
+  hiddenReason: String default=""
+  hiddenBy: ObjectId ref=User default=null
+  editedAt: Date default=null
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## DiscussionReport (collection: discussionreports, 0 documents)
+  threadId: ObjectId required ref=DiscussionThread
+  replyId: ObjectId ref=DiscussionReply default=null
+  courseId: ObjectId ref=Course default=null
+  cohortId: ObjectId ref=Cohort default=null
+  reporterId: ObjectId required ref=User
+  reason: String required enum=["spam","abuse","off_topic","cheating","other"]
+  note: String default=""
+  status: String enum=["open","resolved","dismissed"] default="open"
+  resolvedBy: ObjectId ref=User default=null
+  resolvedAt: Date
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## DiscussionThread (collection: discussionthreads, 0 documents)
+  space: String required enum=["course","cohort"]
+  courseId: ObjectId ref=Course default=null
+  cohortId: ObjectId ref=Cohort default=null
+  lessonId: ObjectId ref=Lesson default=null
+  activityId: ObjectId ref=Activity default=null
+  kind: String enum=["question","discussion"] default="question"
+  title: String required
+  body: String required
+  authorId: ObjectId required ref=User
+  staffLabel: String default=null
+  replyCount: Number default=0
+  acceptedReplyId: ObjectId ref=DiscussionReply default=null
+  pinned: Boolean default=false
+  locked: Boolean default=false
+  hidden: Boolean default=false
+  hiddenReason: String default=""
+  hiddenBy: ObjectId ref=User default=null
+  lastActivityAt: Date
+  editedAt: Date default=null
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## Enrollment (collection: enrollments, 3 documents)
+  userId: ObjectId required ref=User
+  courseId: ObjectId required ref=Course
+  completedLessons: Array ref=Lesson default=[]
+  status: String enum=["ACTIVE","COMPLETED"] default="ACTIVE"
+  enrolledAt: Date
+  progressPercentage: Number default=0
+  source: String enum=["purchase","free","programme"] default="purchase"
+  programmeEnrollmentId: ObjectId ref=ProgrammeEnrollment default=null
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## LearnerLevel (collection: learnerlevels, 1 documents)
+  name: String required
+  description: String required
+  order: Number required default=1
+  isActive: Boolean default=true
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## LearnerSkillMastery (collection: learnerskillmasteries, 2 documents)
+  learnerId: ObjectId required ref=User
+  skillId: ObjectId required ref=Skill
+  source: String required enum=["placement_test","course_completion","manual"]
+  score: Number
+  sourceCourseId: ObjectId ref=Course
+  masteredAt: Date
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## Lesson (collection: lessons, 3 documents)
+  sectionId: ObjectId required ref=Section
+  courseId: ObjectId required ref=Course
+  title: String required
+  order: Number required default=1
+  contentType: String required enum=["video","text","file","pdf","slides","coding","lab","link","project"]
+  videoUrl: String
+  videoDuration: Number
+  embedUrl: String
+  textContent: String
+  fileUrl: String
+  fileName: String
+  externalUrl: String
+  starterUrl: String
+  solutionContent: String
+  solutionUrl: String
+  attachments: Array default=[]
+  attachments.title: String required
+  attachments.url: String required
+  attachments.kind: String enum=["dataset","code","notes","slides","lab_manual","other"] default="other"
+  attachments.sizeBytes: Number
+  attachments.format: String
+  attachments._id: ObjectId
+  attachments.createdAt: Date
+  attachments.updatedAt: Date
+  isFree: Boolean default=false
+  isPublished: Boolean default=false
+  estimatedDuration: Number
+  assessmentId: ObjectId ref=Assessment
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## Notification (collection: notifications, 8 documents)
+  userId: ObjectId required ref=User
+  type: String required enum=["grade_released","work_returned","peer_review_received","deadline_soon","announcement","forum_reply","answer_accepted","post_moderated","post_reported","class_scheduled","class_changed","class_cancelled","application_update","payment_due","general"]
+  category: String required enum=["grades","deadlines","announcements","discussion","classes","admissions","payments","general"]
+  title: String required
+  body: String default=""
+  link: String default=""
+  readAt: Date default=null
+  meta: Mixed default=null
+  _id: ObjectId
+  createdAt: Date
+
+## NotificationPreference (collection: notificationpreferences, 0 documents)
+  userId: ObjectId required ref=User unique
+  email.grades: Boolean
+  email.deadlines: Boolean
+  email.announcements: Boolean
+  email.discussion: Boolean
+  email.classes: Boolean
+  email.admissions: Boolean
+  email.payments: Boolean
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## Payment (collection: payments, 0 documents)
+  userId: ObjectId required ref=User
+  type: String required enum=["course","programme"] default="course"
+  courseId: ObjectId ref=Course default=null
+  programmeId: ObjectId ref=Programme default=null
+  cohortId: ObjectId ref=Cohort default=null
+  programmeEnrollmentId: ObjectId ref=ProgrammeEnrollment default=null
+  purpose: String enum=["instalment","renewal"] default=null
+  instalmentNumber: Number
+  description: String default=""
+  reference: String required unique
+  amount: Number required
+  currency: String default="NGN"
+  status: String enum=["pending","success","failed"] default="pending"
+  paidAt: Date
+  appliedAt: Date
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## PeerReview (collection: peerreviews, 0 documents)
+  submissionId: ObjectId required ref=Submission
+  activityId: ObjectId required ref=Activity
+  courseId: ObjectId required ref=Course
+  reviewerId: ObjectId required ref=User
+  revieweeId: ObjectId required ref=User
+  version: Number required
+  status: String enum=["assigned","completed","expired"] default="assigned"
+  rubricScores: Array default=[]
+  rubricScores.criterionId: ObjectId required
+  rubricScores.points: Number required
+  rubricScores.comment: String default=""
+  points: Number default=null
+  comment: String default=""
+  assignedAt: Date required
+  expiresAt: Date required
+  completedAt: Date
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## PlacementQuestion (collection: placementquestions, 6 documents)
+  levelId: ObjectId ref=LearnerLevel
+  skillId: ObjectId ref=Skill
+  assessmentId: ObjectId ref=Assessment
+  questionText: String required
+  questionType: String required enum=["multiple_choice","fill_in_the_gap","true_false"]
+  options: Array default=[]
+  options.id: String required
+  options.text: String required
+  options.isCorrect: Boolean default=false
+  correctAnswer: String
+  gradingStrategy: String enum=["exact","fuzzy","ai"] default="exact"
+  explanation: String
+  difficultyEstimate: Number default=3
+  isActive: Boolean default=false
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## PlatformSettings (collection: platform_settings, 1 documents)
+  key: String default="global" unique
+  instituteName: String default="AI-BBI"
+  tagline: String default=""
+  logoUrl: String default=""
+  contactEmail: String default=""
+  phone: String default=""
+  whatsapp: String default=""
+  address: String default=""
+  mapUrl: String default=""
+  socials.facebook: String default=""
+  socials.instagram: String default=""
+  socials.x: String default=""
+  socials.linkedin: String default=""
+  socials.youtube: String default=""
+  socials.tiktok: String default=""
+  currency: String default="NGN"
+  defaultPassMark: Number default=60
+  gradingWeights.quizzes: Number default=20
+  gradingWeights.assignments: Number default=40
+  gradingWeights.project: Number default=40
+  studentIdPrefix: String default="AIBBI"
+  certificatePrefix: String default="AIBBI-CERT"
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## Programme (collection: programmes, 1 documents)
+  title: String required
+  slug: String required unique
+  summary: String default=""
+  description: String default=""
+  duration: String default=""
+  targetAudience: String default=""
+  entryRequirements: String default=""
+  learningOutcomes: Array default=[]
+  certificateType: String enum=["course_completion","semester","level","professional_diploma","full_programme","project_excellence","micro_credential"] default="course_completion"
+  learningModes: Array default=["online"]
+  coverImage: String default=""
+  coordinators: Array ref=User default=[]
+  levels: Array default=[]
+  levels.name: String required
+  levels.description: String default=""
+  levels.order: Number default=1
+  levels._id: ObjectId
+  levels.createdAt: Date
+  levels.updatedAt: Date
+  isPublished: Boolean default=false
+  order: Number default=1
+  selfPacedOpen: Boolean default=false
+  selfPacedPrice: Number default=0
+  accessMonths: Number default=12
+  renewalPrice: Number default=0
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## ProgrammeEnrollment (collection: programmeenrollments, 1 documents)
+  userId: ObjectId required ref=User
+  programmeId: ObjectId required ref=Programme
+  track: String required enum=["self_paced","cohort"]
+  cohortId: ObjectId ref=Cohort default=null
+  applicationId: ObjectId ref=Application default=null
+  status: String enum=["awaiting_payment","active","payment_overdue","expired","completed","withdrawn","upgraded"] default="awaiting_payment"
+  startLevelId: ObjectId default=null
+  currentLevelId: ObjectId default=null
+  totalPrice: Number required
+  amountPaid: Number default=0
+  instalments: Array default=[]
+  instalments.number: Number required
+  instalments.amount: Number required
+  instalments.dueDate: Date required
+  instalments.paidAt: Date
+  instalments.paymentId: ObjectId ref=Payment
+  instalments.remindedAt: Date
+  activatedAt: Date
+  accessExpiresAt: Date
+  completedAt: Date
+  withdrawnAt: Date
+  expiryRemindedAt: Date
+  upgradedFromId: ObjectId ref=ProgrammeEnrollment default=null
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## QuizAttempt (collection: quizattempts, 1 documents)
+  userId: ObjectId required ref=User
+  assessmentId: ObjectId required ref=Assessment
+  courseId: ObjectId ref=Course
+  lessonId: ObjectId ref=Lesson
+  score: Number required
+  total: Number required
+  percentage: Number required
+  passed: Boolean required default=false
+  answers: Array default=[]
+  answers.questionId: String required
+  answers.correct: Boolean default=false
+  answers.yourAnswer: String default=""
+  answers.correctAnswer: String default=""
+  answers.explanation: String
+  submittedAt: Date
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## Reward (collection: rewards, 0 documents)
+  userId: ObjectId required ref=User
+  type: String required enum=["referral","daily_login"]
+  amount: Number required default=0
+  description: String required
+  referredUserId: ObjectId ref=User default=null
+  status: String enum=["pending","credited"] default="credited"
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## Section (collection: sections, 3 documents)
+  courseId: ObjectId required ref=Course
+  title: String required
+  description: String
+  order: Number required default=1
+  weekNumber: Number default=null
+  isPublished: Boolean default=false
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## Skill (collection: skills, 5 documents)
+  name: String required unique
+  category: String required
+  description: String
+  impliesSkills: Array ref=Skill default=[]
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## Submission (collection: submissions, 0 documents)
+  activityId: ObjectId required ref=Activity
+  courseId: ObjectId required ref=Course
+  userId: ObjectId required ref=User
+  cohortId: ObjectId ref=Cohort default=null
+  reviewMode: String enum=["instructor","peer"] default="instructor"
+  peerFallback: Boolean default=false
+  status: String enum=["submitted","returned","graded"] default="submitted"
+  current: Embedded required
+  current.version: Number required
+  current.files: Array default=[]
+  current.files.url: String required
+  current.files.name: String required
+  current.files.sizeBytes: Number
+  current.files.format: String
+  current.links: Array default=[]
+  current.links.url: String required
+  current.links.label: String default=""
+  current.text: String default=""
+  current.submittedAt: Date required
+  current.isLate: Boolean default=false
+  current.lateDays: Number default=0
+  history: Array default=[]
+  history.version: Number required
+  history.files: Array default=[]
+  history.files.url: String required
+  history.files.name: String required
+  history.files.sizeBytes: Number
+  history.files.format: String
+  history.links: Array default=[]
+  history.links.url: String required
+  history.links.label: String default=""
+  history.text: String default=""
+  history.submittedAt: Date required
+  history.isLate: Boolean default=false
+  history.lateDays: Number default=0
+  dueAt: Date default=null
+  returnedCount: Number default=0
+  returnNote: String default=""
+  grade: Embedded default=null
+  grade.rubricScores: Array default=[]
+  grade.rubricScores.criterionId: ObjectId required
+  grade.rubricScores.points: Number required
+  grade.rubricScores.comment: String default=""
+  grade.rawPoints: Number required
+  grade.penaltyPercent: Number default=0
+  grade.penaltyWaived: Boolean default=false
+  grade.finalPoints: Number required
+  grade.maxPoints: Number required
+  grade.percent: Number required
+  grade.passed: Boolean required
+  grade.feedback: String default=""
+  grade.gradedBy: ObjectId ref=User
+  grade.gradedAt: Date
+  grade.released: Boolean default=false
+  grade.releasedAt: Date
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## UnverifiedUser (collection: unverifiedusers, 0 documents)
+  email: String required unique
+  firstName: String required
+  lastName: String default=""
+  otpHash: String required
+  otpExpiresAt: Date required
+  otpAttempts: Number default=0
+  referralCode: String
+  resendCount: Number default=0
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## User (collection: users, 8 documents)
+  email: String required unique
+  firstName: String
+  lastName: String
+  phone: String
+  roles: Array default=["STUDENT"]
+  role: String required enum=["STUDENT","INSTRUCTOR","COORDINATOR","ADMIN","SUPER_ADMIN"] default="STUDENT"
+  studentId: String unique
+  isActive: Boolean default=true
+  deactivatedAt: Date
+  invitedAt: Date
+  invitedBy: ObjectId ref=User
+  levelId: Mixed ref=LearnerLevel
+  onboardingCompleted: Boolean default=false
+  lastLogin: Date
+  lastOtpSentAt: Date
+  isVerified: Boolean default=false
+  otpHash: String
+  otpExpiresAt: Date
+  otpAttempts: Number default=0
+  referralCode: String unique
+  referredBy: Mixed ref=User default=null
+  streakCount: Number default=1
+  longestStreak: Number default=1
+  lastStreakDate: String default=null
+  streakHistory: Array default=[]
+  _id: ObjectId
+  createdAt: Date
+  updatedAt: Date
+
+## Collections in the database without a model: none
+## Database name: test
