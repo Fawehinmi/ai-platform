@@ -121,9 +121,6 @@ export class PlacementQuestionsService {
     async generate(dto: GenerateQuestionsDto): Promise<PlacementQuestionDocument[]> {
         const { levelId, count, questionTypes } = dto;
 
-        // Fetch level for context
-        const level = await this.levelsService.findOne(levelId);
-
         const typesDescription = questionTypes
             .map((t) =>
                 t === QuestionType.MULTIPLE_CHOICE
@@ -132,12 +129,30 @@ export class PlacementQuestionsService {
             )
             .join(' and ');
 
+        let contextLine = '';
+        let subjectLabel = 'this topic';
+
+        try {
+            const skill = await this.skillsService.findOne(levelId);
+            contextLine = `Skill: "${skill.name}"\nCategory: "${skill.category}"${
+                skill.description ? `\nDescription: "${skill.description}"` : ''
+            }`;
+            subjectLabel = `the skill "${skill.name}"`;
+        } catch {
+            try {
+                const level = await this.levelsService.findOne(levelId);
+                contextLine = `Level: "${level.name}"\nLevel Description: "${level.description}"`;
+                subjectLabel = `the level "${level.name}"`;
+            } catch {
+                contextLine = `Topic ID: "${levelId}"`;
+            }
+        }
+
         const prompt = `You are an expert AI/ML curriculum designer for an online learning platform called AIWIZ LMS.
 
-Level: "${level.name}"
-Level Description: "${level.description}"
+${contextLine}
 
-Task: Generate exactly ${count} placement test question(s) to assess whether a learner is ready to start learning at this level. Questions must test PREREQUISITE KNOWLEDGE, not teach new content.
+Task: Generate exactly ${count} placement test question(s) to assess whether a learner already has knowledge of ${subjectLabel}. Questions must test the KNOWLEDGE of this skill/topic — not teach new content.
 
 Question type(s) to generate: ${typesDescription}
 
@@ -275,7 +290,7 @@ Mix question types proportionally if multiple types requested.`;
                 const questions = await this.questionModel.aggregate([
                     {
                         $match: {
-                            skillId: new Types.ObjectId(skillId),
+                            levelId: new Types.ObjectId(skillId),
                             isActive: true,
                         },
                     },

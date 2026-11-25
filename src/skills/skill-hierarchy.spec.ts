@@ -9,9 +9,9 @@ describe('SkillHierarchy & Cycle Detection', () => {
     let service: SkillsService;
     let mockSkillModel: any;
 
-    const skillAId = new Types.ObjectId().toString(); // python-advanced
-    const skillBId = new Types.ObjectId().toString(); // python-intermediate
-    const skillCId = new Types.ObjectId().toString(); // python-basics
+    const skillAId = new Types.ObjectId().toString();
+    const skillBId = new Types.ObjectId().toString();
+    const skillCId = new Types.ObjectId().toString();
 
     const mockSkillsStore = [
         {

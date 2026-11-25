@@ -6,6 +6,7 @@ export type PlacementQuestionDocument = HydratedDocument<PlacementQuestion>;
 export enum QuestionType {
     MULTIPLE_CHOICE = 'multiple_choice',
     FILL_IN_THE_GAP = 'fill_in_the_gap',
+    TRUE_FALSE = 'true_false',
 }
 
 export enum GradingStrategy {
@@ -30,12 +31,14 @@ export const QuestionOptionSchema = SchemaFactory.createForClass(QuestionOption)
 
 @Schema({ timestamps: true })
 export class PlacementQuestion {
-    @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'LearnerLevel' })
+    @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'LearnerLevel', required: false })
     levelId?: Types.ObjectId;
 
-    /** Skill this question belongs to — used by the skill-based placement quiz */
-    @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Skill' })
+    @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Skill', required: false })
     skillId?: Types.ObjectId;
+
+    @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Assessment', required: false })
+    assessmentId?: Types.ObjectId;
 
     @Prop({ required: true })
     questionText: string;
@@ -71,5 +74,6 @@ export class PlacementQuestion {
 }
 
 export const PlacementQuestionSchema = SchemaFactory.createForClass(PlacementQuestion);
-PlacementQuestionSchema.index({ levelId: 1, isActive: 1 });
-PlacementQuestionSchema.index({ skillId: 1, isActive: 1 });
+PlacementQuestionSchema.index({ levelId: 1, isActive: 1 }, { sparse: true });
+PlacementQuestionSchema.index({ skillId: 1, isActive: 1 }, { sparse: true });
+PlacementQuestionSchema.index({ assessmentId: 1, isActive: 1 }, { sparse: true });

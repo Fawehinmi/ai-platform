@@ -6,6 +6,8 @@ import { Model, Types } from 'mongoose';
 import { Enrollment, EnrollmentDocument, EnrollmentStatus } from './enrollment.schema';
 import { Course } from '../courses/course.schema';
 import { Lesson } from '../lessons/lesson.schema';
+import { Assessment } from '../assessments/assessment.schema';
+import { QuizAttempt } from '../assessments/quiz-attempt.schema';
 import { PaymentsService } from '../payments/payments.service';
 import { RewardsService } from '../rewards/rewards.service';
 import { UsersService } from '../users/users.service';
@@ -19,6 +21,8 @@ export class EnrollmentsService {
         @InjectModel(Enrollment.name) private readonly enrollmentModel: Model<EnrollmentDocument>,
         @InjectModel(Course.name) private readonly courseModel: Model<any>,
         @InjectModel(Lesson.name) private readonly lessonModel: Model<any>,
+        @InjectModel(Assessment.name) private readonly assessmentModel: Model<any>,
+        @InjectModel(QuizAttempt.name) private readonly quizAttemptModel: Model<any>,
         private readonly paymentsService: PaymentsService,
         private readonly rewardsService: RewardsService,
         private readonly usersService: UsersService,
@@ -235,6 +239,27 @@ export class EnrollmentsService {
 
     async markLessonComplete(userId: string, courseId: string, lessonId: string): Promise<EnrollmentDocument> {
         const enrollment = await this.findByCourse(userId, courseId);
+
+        const lesson = await this.lessonModel.findById(lessonId).exec();
+        if (!lesson) {
+            throw new NotFoundException(`Lesson ${lessonId} not found`);
+        }
+
+        // Validate quiz requirement if lesson has an assessment
+        if (lesson.assessmentId) {
+            const assessment = await this.assessmentModel.findById(lesson.assessmentId).exec();
+            if (assessment && assessment.isRequired && assessment.questions?.length > 0) {
+                const passedAttempt = await this.quizAttemptModel.findOne({
+                    assessmentId: assessment._id,
+                    userId: new Types.ObjectId(userId) as any,
+                    passed: true,
+                }).exec();
+
+                if (!passedAttempt) {
+                    throw new BadRequestException('You must pass the quiz before completing this lesson');
+                }
+            }
+        }
 
         const lessonObjId = new Types.ObjectId(lessonId) as any;
 

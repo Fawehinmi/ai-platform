@@ -10,7 +10,9 @@ import {
     IsString,
     Max,
     Min,
+    ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 import { AssessmentType } from './assessment.schema';
 
 export class CreateAssessmentDto {
@@ -75,4 +77,54 @@ export class AddQuestionsDto {
     @ArrayNotEmpty()
     @IsMongoId({ each: true })
     questionIds: string[];
+}
+
+export class QuizQuestionOptionDto {
+    @IsString()
+    @IsNotEmpty()
+    id: string;
+
+    @IsString()
+    @IsNotEmpty()
+    text: string;
+}
+
+export class CreateQuizQuestionDto {
+    @IsString()
+    @IsNotEmpty()
+    questionText: string;
+
+    @IsString()
+    @IsNotEmpty()
+    questionType: string;
+
+    @IsArray()
+    @IsOptional()
+    @ValidateNested({ each: true })
+    @Type(() => QuizQuestionOptionDto)
+    options?: QuizQuestionOptionDto[];
+
+    @IsString()
+    @IsNotEmpty()
+    correctAnswer: string;
+
+    @IsString()
+    @IsOptional()
+    explanation?: string;
+}
+
+export class SubmitQuizAnswerItemDto {
+    @IsString()
+    @IsNotEmpty()
+    questionId: string;
+
+    @IsString()
+    answer: string;
+}
+
+export class SubmitQuizDto {
+    @IsArray()
+    @ValidateNested({ each: true })
+    @Type(() => SubmitQuizAnswerItemDto)
+    answers: SubmitQuizAnswerItemDto[];
 }

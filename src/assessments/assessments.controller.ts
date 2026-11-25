@@ -12,7 +12,12 @@ import {
     NotFoundException,
 } from '@nestjs/common';
 import { AssessmentsService } from './assessments.service';
-import { CreateAssessmentDto, UpdateAssessmentDto, AddQuestionsDto } from './assessments.dto';
+import {
+    CreateAssessmentDto,
+    UpdateAssessmentDto,
+    AddQuestionsDto,
+    CreateQuizQuestionDto,
+} from './assessments.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { RolesGuard } from 'src/auth/roles.guard';
 import { Roles } from 'src/auth/roles.decorator';
@@ -59,6 +64,16 @@ export class AssessmentsController {
     @HttpCode(HttpStatus.NO_CONTENT)
     remove(@Param('assessmentId') assessmentId: string) {
         return this.assessmentsService.remove(assessmentId);
+    }
+
+    // POST /admin/assessments/:assessmentId/questions
+    @Post('assessments/:assessmentId/questions')
+    @HttpCode(HttpStatus.CREATED)
+    createQuestion(
+        @Param('assessmentId') assessmentId: string,
+        @Body() dto: CreateQuizQuestionDto,
+    ) {
+        return this.assessmentsService.createQuestion(assessmentId, dto);
     }
 
     // POST /admin/assessments/:assessmentId/questions/add
