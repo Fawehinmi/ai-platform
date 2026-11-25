@@ -23,6 +23,7 @@ export const NOTIFICATION_TYPES = {
   announcement: NotificationCategory.ANNOUNCEMENTS,
   forum_reply: NotificationCategory.DISCUSSION,
   answer_accepted: NotificationCategory.DISCUSSION,
+  certificate_issued: NotificationCategory.GRADES,
   forum_new_question: NotificationCategory.DISCUSSION,
   question_unanswered: NotificationCategory.DISCUSSION,
   post_moderated: NotificationCategory.DISCUSSION,

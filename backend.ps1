@@ -1,9 +1,8 @@
-
-# AI-BBI - public website backend: home data, short courses, website words, enquiries
+# AI-BBI - Phase 7 backend: learner home, teaching dashboard, founder dashboard, payments report
 $ErrorActionPreference = "Stop"
 $root = (Get-Location).Path
 if (-not (Test-Path -LiteralPath (Join-Path $root "nest-cli.json"))) { throw "Run this from your BACKEND project root (the folder with nest-cli.json)." }
-if (-not (Test-Path -LiteralPath (Join-Path $root "src/notifications/notifications.service.ts"))) { throw "Run the Phase 5 backend scripts first." }
+if (-not (Test-Path -LiteralPath (Join-Path $root "src/certificates/certificates.module.ts"))) { throw "Run phase6-backend first." }
 $utf8 = New-Object System.Text.UTF8Encoding $false
 function Write-ProjectFile([string]$RelativePath, [string]$Content) {
   $full = [System.IO.Path]::Combine($root, $RelativePath)
@@ -21,727 +20,515 @@ function Update-ProjectFile([string]$RelativePath, [string]$Find, [string]$Repla
   [System.IO.File]::WriteAllText($full, $text.Replace($Find, $Replace), $utf8)
   Write-Host "  updated $RelativePath"
 }
-Write-Host "Public website backend"
+Write-Host "Phase 7 backend: dashboards"
 
-# ---------------------------------------------------------------- Website words
-Write-ProjectFile "src/website/site-content.schema.ts" @'
-import { Prop, raw, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument } from 'mongoose';
-
-export type SiteContentDocument = HydratedDocument<SiteContent>;
-
-export enum FaqGroup {
-  FEES = 'fees',
-  LEARNING = 'learning',
-  CERTIFICATES = 'certificates',
-  ROBOTICS = 'robotics',
-  GENERAL = 'general',
-}
-
-/** Words on the public website that admins can edit. There is one of these. */
-@Schema({ timestamps: true, collection: 'sitecontents' })
-export class SiteContent {
-  @Prop({ default: 'site', unique: true })
-  key: string;
-
-  @Prop(raw({ headline: { type: String, default: '' }, intro: { type: String, default: '' } }))
-  hero: { headline: string; intro: string };
-
-  /** Markdown */
-  @Prop({ default: '' })
-  about: string;
-
-  @Prop(
-    raw([
-      {
-        question: { type: String, required: true },
-        answer: { type: String, required: true },
-        group: { type: String, enum: Object.values(FaqGroup), default: FaqGroup.GENERAL },
-      },
-    ]),
-  )
-  faqs: { _id?: unknown; question: string; answer: string; group: FaqGroup }[];
-
-  @Prop(raw({ privacy: { type: String, default: '' }, terms: { type: String, default: '' }, refunds: { type: String, default: '' } }))
-  legal: { privacy: string; terms: string; refunds: string };
-
-  /** Set once a lawyer has checked the legal pages */
-  @Prop({ default: false })
-  legalReviewed: boolean;
-}
-
-export const SiteContentSchema = SchemaFactory.createForClass(SiteContent);
-'@
-
-Write-ProjectFile "src/website/site-content.defaults.ts" @'
-import { FaqGroup } from './site-content.schema';
-
-const lines = (...parts: string[]) => parts.join('\n');
-
-/** Starting drafts. Admins edit all of this in Settings. Anything only the institute can decide is in [square brackets]. */
-export const DEFAULT_SITE_CONTENT = {
-  hero: {
-    headline: 'From your first line of Python to your first machine learning model.',
-    intro:
-      'Learn AI the practical way, online or at our lab in Lekki. A short placement test shows where you should start, live classes keep you moving, and you can pay in parts.',
-  },
-  about: lines(
-    '## Why AI-BBI exists',
-    '',
-    'Artificial intelligence is changing how work gets done in Nigeria and everywhere else. Most people who want to learn it face the same problems: courses priced in foreign currency, material that assumes you already code, and nobody to ask when you get stuck.',
-    '',
-    'AI-BBI was set up to fix that. We teach AI from the ground up, priced in naira, with instructors who mark your work and live classes where you can ask questions.',
-    '',
-    '## How we teach',
-    '',
-    'Everyone starts with a short placement test, so you begin at the level that fits you instead of repeating what you know. Each week brings short videos, readings, exercises and a live class. You build real projects, get feedback on them, and finish with a certificate anyone can check.',
-    '',
-    '## Who is behind AI-BBI',
-    '',
-    '[Write a few sentences about the founder and the team: who you are, what you have built or taught before, and why you started AI-BBI.]',
-    '',
-    '## Our lab',
-    '',
-    'Our lab in Lekki, Lagos is where cohort lab days and the robotics bootcamp take place. [Add what learners will find there: equipment, opening hours, how to get there.]'
-  ),
-  faqs: [
-    { group: FaqGroup.FEES, question: 'Can I pay in instalments?', answer: 'Yes. Cohort fees can be paid in up to three parts. The first part confirms your place and is due within 14 days of your offer. Each later part has its own due date, and we remind you before it is due.' },
-    { group: FaqGroup.FEES, question: 'How do I pay?', answer: 'All payments go through Paystack, so you can pay by card, bank transfer or USSD. You get a receipt straight away and can see every payment on your Payments page.' },
-    { group: FaqGroup.FEES, question: 'Can I get a refund?', answer: 'Read our refund policy for the full details. If you have a problem with a payment, contact us and we will help.' },
-    { group: FaqGroup.LEARNING, question: 'Do I need to know how to code?', answer: 'No. AI Foundations starts from zero. If you already know some Python, the placement test notices and you start further along.' },
-    { group: FaqGroup.LEARNING, question: 'What is the placement test?', answer: 'A short set of questions taken when you apply to a cohort. It checks what you already know so you start at the right level. You can skip it and start at the beginning.' },
-    { group: FaqGroup.LEARNING, question: 'What is the difference between self-paced and a cohort?', answer: 'Self-paced means you learn on your own schedule with 12 months of access, and classmates review your projects. A cohort learns together week by week, with live classes, deadlines and instructors who mark your work.' },
-    { group: FaqGroup.LEARNING, question: 'What do I need to take part?', answer: 'A laptop and an internet connection. You can watch lessons and read on a phone, but you will need a laptop for coding exercises and projects.' },
-    { group: FaqGroup.LEARNING, question: 'What if I miss a live class?', answer: 'Recordings are added to your schedule after each class. Attendance still counts, so tell your coordinator if you have to miss one.' },
-    { group: FaqGroup.CERTIFICATES, question: 'Do I get a certificate?', answer: 'Yes. When you complete a course or programme you receive a certificate with its own number. Employers can check it on our website.' },
-    { group: FaqGroup.ROBOTICS, question: 'Who is the robotics bootcamp for?', answer: 'Anyone curious about building things with electronics and code, including secondary school students. No experience is needed. [Add any age limits and whether a parent needs to register younger learners.]' },
-  ],
-  legal: {
-    privacy: lines(
-      '## Privacy notice',
-      '',
-      'This notice explains what personal data AI-BBI collects, why, and your rights under the Nigeria Data Protection Act 2023.',
-      '',
-      '## What we collect',
-      '',
-      '- Your name, email address and phone number when you create an account or contact us.',
-      '- What you tell us when you apply, such as your education and experience.',
-      '- Your learning activity: lessons completed, work handed in, grades and attendance.',
-      '- Payment records. Card details are handled by Paystack and never reach us.',
-      '',
-      '## Why we use it',
-      '',
-      'To run your account, teach and assess you, process payments, issue certificates, and contact you about your learning. We do not sell your data.',
-      '',
-      '## Who we share it with',
-      '',
-      'Only the services we need to run AI-BBI: Paystack for payments, Cloudinary for file storage, our email provider, and our hosting providers. [Confirm this list before publishing.]',
-      '',
-      '## How long we keep it',
-      '',
-      '[Say how long you keep account, learning and payment records. Certificate records are usually kept so they can always be checked.]',
-      '',
-      '## Your rights',
-      '',
-      'You can ask to see, correct or delete your data, or object to how we use it. Contact [privacy contact email]. You can also complain to the Nigeria Data Protection Commission.'
-    ),
-    terms: lines(
-      '## Terms of use',
-      '',
-      'By creating an account or paying for a course or programme, you agree to these terms.',
-      '',
-      '## Your account',
-      '',
-      'Keep your sign-in details to yourself. You are responsible for what happens on your account.',
-      '',
-      '## Honest work',
-      '',
-      'Work you hand in must be your own. Copying, sharing answers to graded work, or getting someone else to do it can lead to a fail mark or removal from the programme. [Describe your process for handling this.]',
-      '',
-      '## Course material',
-      '',
-      'Lessons, videos and files are for your own learning. Do not share or resell them.',
-      '',
-      '## Fees and access',
-      '',
-      'Prices are in naira. Programme access lasts for the period shown when you pay. If an instalment is more than 14 days overdue, access to programme courses pauses until it is paid. Your progress is kept.',
-      '',
-      '## Changes',
-      '',
-      'We may update these terms and will tell you about important changes. [Add the governing law, the institute name as registered, and your registered address.]'
-    ),
-    refunds: lines(
-      '## Refund policy',
-      '',
-      '[Decide your refund rules before publishing. Common choices are set out below; replace the brackets with your own.]',
-      '',
-      '## Short courses',
-      '',
-      'You can ask for a refund within [number] days of buying a course if you have completed less than [percentage] of it.',
-      '',
-      '## Programmes and cohorts',
-      '',
-      'Before the cohort starts: [full refund, or refund minus a fee of ...]. After the cohort starts: [rule]. Instalments not yet paid are not charged if you withdraw.',
-      '',
-      '## How to ask',
-      '',
-      'Contact us at [refunds contact email] with your name and payment reference. Approved refunds go back to the original payment method within [number] working days.'
-    ),
-  },
-};
-'@
-
-# ---------------------------------------------------------------- Enquiries
-Write-ProjectFile "src/website/enquiry.schema.ts" @'
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
-
-export type EnquiryDocument = HydratedDocument<Enquiry>;
-
-export enum EnquiryTopic {
-  PROGRAMMES = 'programmes',
-  SHORT_COURSES = 'short_courses',
-  ROBOTICS = 'robotics',
-  PAYMENTS = 'payments',
-  PARTNERSHIP = 'partnership',
-  OTHER = 'other',
-}
-
-export enum EnquiryStatus {
-  NEW = 'new',
-  REPLIED = 'replied',
-  CLOSED = 'closed',
-}
-
-/** A message sent from the contact form */
-@Schema({ timestamps: true })
-export class Enquiry {
-  @Prop({ required: true, trim: true }) name: string;
-  @Prop({ required: true, trim: true, lowercase: true }) email: string;
-  @Prop({ default: '' }) phone: string;
-  @Prop({ type: String, enum: Object.values(EnquiryTopic), default: EnquiryTopic.OTHER }) topic: EnquiryTopic;
-  @Prop({ required: true }) message: string;
-  @Prop({ type: String, enum: Object.values(EnquiryStatus), default: EnquiryStatus.NEW }) status: EnquiryStatus;
-  @Prop({ default: '' }) staffNote: string;
-  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'User', default: null }) handledBy?: Types.ObjectId | null;
-  @Prop() handledAt?: Date;
-  createdAt?: Date;
-}
-
-export const EnquirySchema = SchemaFactory.createForClass(Enquiry);
-EnquirySchema.index({ status: 1, createdAt: -1 });
-EnquirySchema.index({ email: 1, createdAt: -1 });
-'@
-
-Write-ProjectFile "src/website/website.dto.ts" @'
-import { Type } from 'class-transformer';
-import {
-  ArrayMaxSize,
-  IsArray,
-  IsBoolean,
-  IsEmail,
-  IsEnum,
-  IsIn,
-  IsInt,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  Max,
-  MaxLength,
-  Min,
-  ValidateNested,
-} from 'class-validator';
-import { EnquiryStatus, EnquiryTopic } from './enquiry.schema';
-import { FaqGroup } from './site-content.schema';
-
-class HeroDto {
-  @IsString() @IsNotEmpty({ message: 'The headline cannot be empty.' }) @MaxLength(140) headline: string;
-  @IsString() @MaxLength(400) intro: string;
-}
-
-class FaqDto {
-  @IsString() @IsNotEmpty({ message: 'Every FAQ needs a question.' }) @MaxLength(200) question: string;
-  @IsString() @IsNotEmpty({ message: 'Every FAQ needs an answer.' }) @MaxLength(3000) answer: string;
-  @IsEnum(FaqGroup) group: FaqGroup;
-}
-
-class LegalDto {
-  @IsString() @MaxLength(60000) privacy: string;
-  @IsString() @MaxLength(60000) terms: string;
-  @IsString() @MaxLength(60000) refunds: string;
-}
-
-export class UpdateSiteContentDto {
-  @IsOptional() @ValidateNested() @Type(() => HeroDto) hero?: HeroDto;
-  @IsOptional() @IsString() @MaxLength(30000) about?: string;
-  @IsOptional() @IsArray() @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => FaqDto) faqs?: FaqDto[];
-  @IsOptional() @ValidateNested() @Type(() => LegalDto) legal?: LegalDto;
-  @IsOptional() @IsBoolean() legalReviewed?: boolean;
-}
-
-export class CreateEnquiryDto {
-  @IsString() @IsNotEmpty({ message: 'Tell us your name.' }) @MaxLength(100) name: string;
-  @IsEmail({}, { message: 'Enter an email address we can reply to.' }) @MaxLength(200) email: string;
-  @IsOptional() @IsString() @MaxLength(30) phone?: string;
-  @IsOptional() @IsEnum(EnquiryTopic) topic?: EnquiryTopic;
-  @IsString() @IsNotEmpty({ message: 'Write your message.' }) @MaxLength(4000) message: string;
-  /** Left empty by people. Bots fill it in. */
-  @IsOptional() @IsString() @MaxLength(200) website?: string;
-}
-
-export class ListEnquiriesQueryDto {
-  @IsOptional() @IsEnum(EnquiryStatus) status?: EnquiryStatus;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500) page?: number;
-}
-
-export class UpdateEnquiryDto {
-  @IsOptional() @IsIn(Object.values(EnquiryStatus)) status?: EnquiryStatus;
-  @IsOptional() @IsString() @MaxLength(3000) staffNote?: string;
-}
-'@
-
-# ---------------------------------------------------------------- Services
-Write-ProjectFile "src/website/website.service.ts" @'
-import { BadRequestException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+Write-ProjectFile "src/dashboards/dashboards.service.ts" @'
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import { CourseAccessService } from '../access/course-access.service';
+import { ActivityAttempt } from '../activities/activity-attempt.schema';
+import { Activity } from '../activities/activity.schema';
+import { GradebookService } from '../activities/gradebook.service';
+import { Submission } from '../activities/submission.schema';
+import { AnnouncementsService } from '../announcements/announcements.service';
+import { Application } from '../applications/application.schema';
 import { AuthUser } from '../auth/auth-user';
+import { Certificate } from '../certificates/certificate.schema';
+import { ClassSessionsService } from '../class-sessions/class-sessions.service';
+import { CohortAccessService } from '../class-sessions/cohort-access.service';
 import { Cohort } from '../cohorts/cohort.schema';
 import { Course } from '../courses/course.schema';
+import { DiscussionReport } from '../discussions/discussion-report.schema';
+import { DiscussionThread } from '../discussions/discussion-thread.schema';
+import { Enrollment } from '../enrollments/enrollment.schema';
 import { Lesson } from '../lessons/lesson.schema';
-import { NotificationsService } from '../notifications/notifications.service';
-import { ProgrammeEnrollmentsService } from '../programme-enrollments/programme-enrollments.service';
-import { Programme } from '../programmes/programme.schema';
-import { Section } from '../sections/section.schema';
-import { SettingsService } from '../settings/settings.service';
+import { ProgrammeEnrollment } from '../programme-enrollments/programme-enrollment.schema';
 import { User } from '../users/users.schema';
-import { Enquiry, EnquiryDocument, EnquiryStatus } from './enquiry.schema';
-import { DEFAULT_SITE_CONTENT } from './site-content.defaults';
-import { SiteContent, SiteContentDocument } from './site-content.schema';
-import { CreateEnquiryDto, ListEnquiriesQueryDto, UpdateEnquiryDto, UpdateSiteContentDto } from './website.dto';
 
 const oid = (id: string | Types.ObjectId) => new Types.ObjectId(id);
-const DAY_MS = 24 * 60 * 60 * 1000;
-const ENQUIRY_PAGE = 25;
+const DAY = 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const name = (person: any) => [person?.firstName, person?.lastName].filter(Boolean).join(' ') || person?.email || 'Learner';
+const round = (value: number) => Math.round(value * 10) / 10;
 
 @Injectable()
-export class WebsiteService {
+export class DashboardsService {
   constructor(
-    @InjectModel(SiteContent.name) private readonly contentModel: Model<SiteContentDocument>,
-    @InjectModel(Enquiry.name) private readonly enquiryModel: Model<EnquiryDocument>,
+    @InjectModel(Enrollment.name) private readonly enrollmentModel: Model<any>,
     @InjectModel(Course.name) private readonly courseModel: Model<any>,
-    @InjectModel(Section.name) private readonly sectionModel: Model<any>,
     @InjectModel(Lesson.name) private readonly lessonModel: Model<any>,
-    @InjectModel(Programme.name) private readonly programmeModel: Model<any>,
+    @InjectModel(ProgrammeEnrollment.name) private readonly placeModel: Model<any>,
     @InjectModel(Cohort.name) private readonly cohortModel: Model<any>,
     @InjectModel(User.name) private readonly userModel: Model<any>,
-    private readonly settings: SettingsService,
-    private readonly enrollments: ProgrammeEnrollmentsService,
-    private readonly notifications: NotificationsService,
+    @InjectModel(Application.name) private readonly applicationModel: Model<any>,
+    @InjectModel(Certificate.name) private readonly certificateModel: Model<any>,
+    @InjectModel(Activity.name) private readonly activityModel: Model<any>,
+    @InjectModel(ActivityAttempt.name) private readonly attemptModel: Model<any>,
+    @InjectModel(Submission.name) private readonly submissionModel: Model<any>,
+    @InjectModel(DiscussionThread.name) private readonly threadModel: Model<any>,
+    @InjectModel(DiscussionReport.name) private readonly reportModel: Model<any>,
+    private readonly gradebook: GradebookService,
+    private readonly classSessions: ClassSessionsService,
+    private readonly cohortAccess: CohortAccessService,
+    private readonly announcements: AnnouncementsService,
+    private readonly access: CourseAccessService,
   ) {}
 
-  // ---------------------------------------------------------------- Website words
+  private get db() {
+    return this.courseModel.db;
+  }
 
-  /** Fills itself with the starting drafts the first time it is read */
-  async content() {
-    const existing = await this.contentModel.findOne({ key: 'site' }).lean().exec();
-    if (existing) return existing;
-    try {
-      return (await this.contentModel.create({ key: 'site', ...DEFAULT_SITE_CONTENT })).toObject();
-    } catch (error) {
-      if ((error as { code?: number }).code === 11000) return this.contentModel.findOne({ key: 'site' }).lean().exec();
-      throw error;
+  // ---------------------------------------------------------------- Learner home
+
+  async learner(user: AuthUser) {
+    const userId = oid(user.sub);
+    const now = new Date();
+    const [person, enrollments] = await Promise.all([
+      this.userModel.findById(userId).select('firstName').lean().exec(),
+      this.enrollmentModel.find({ userId }).sort({ updatedAt: -1 }).lean().exec(),
+    ]);
+    const courseIds = enrollments.map((item: any) => item.courseId);
+    const [courses, sections, lessons] = await Promise.all([
+      this.courseModel.find({ _id: { $in: courseIds } }).select('title').lean().exec(),
+      this.db.collection('sections').find({ courseId: { $in: courseIds } }).project({ order: 1 }).toArray(),
+      this.lessonModel.find({ courseId: { $in: courseIds }, isPublished: true }).select('courseId sectionId title order').lean().exec(),
+    ]);
+    const titleOf = new Map(courses.map((course: any) => [course._id.toString(), course.title]));
+    const sectionOrder = new Map(sections.map((section: any) => [section._id.toString(), section.order ?? 0]));
+    const active = enrollments.filter((item: any) => item.status !== 'COMPLETED' && titleOf.has(item.courseId.toString()));
+
+    const continueLearning = active.slice(0, 4).map((item: any) => {
+      const done = new Set((item.completedLessons ?? []).map(String));
+      const next = lessons
+        .filter((lesson: any) => lesson.courseId.toString() === item.courseId.toString() && !done.has(lesson._id.toString()))
+        .sort((a: any, b: any) => (sectionOrder.get(a.sectionId.toString()) ?? 0) - (sectionOrder.get(b.sectionId.toString()) ?? 0) || a.order - b.order)[0];
+      return { courseId: item.courseId, title: titleOf.get(item.courseId.toString()), progress: item.progressPercentage ?? 0, nextLesson: next ? { _id: next._id, title: next.title } : null };
+    });
+
+    const dueSoon: any[] = [];
+    for (const item of active.slice(0, 8)) {
+      const grades = await this.gradebook.myCourse(user.sub, item.courseId.toString()).catch(() => null);
+      for (const entry of grades?.items ?? []) {
+        const due = entry.cell.dueAt ? new Date(entry.cell.dueAt) : null;
+        if (entry.cell.status === 'none' && due && due > now && due.getTime() - now.getTime() <= 14 * DAY) {
+          dueSoon.push({ id: entry.id, source: entry.source, title: entry.title, kind: entry.kind, courseId: item.courseId, courseTitle: titleOf.get(item.courseId.toString()), dueAt: due });
+        }
+      }
     }
-  }
+    dueSoon.sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime());
 
-  async updateContent(dto: UpdateSiteContentDto) {
-    await this.content();
-    const set: Record<string, unknown> = {};
-    if (dto.hero) set.hero = { headline: dto.hero.headline.trim(), intro: dto.hero.intro.trim() };
-    if (dto.about !== undefined) set.about = dto.about.trim();
-    if (dto.faqs) set.faqs = dto.faqs.map((faq) => ({ question: faq.question.trim(), answer: faq.answer.trim(), group: faq.group }));
-    if (dto.legal) set.legal = dto.legal;
-    if (dto.legalReviewed !== undefined) set.legalReviewed = dto.legalReviewed;
-    await this.contentModel.updateOne({ key: 'site' }, { $set: set }).exec();
-    return this.content();
-  }
+    const [graded, attempts] = await Promise.all([
+      this.submissionModel.find({ userId, status: 'graded', 'grade.released': true }).select('activityId courseId grade.percent grade.passed grade.releasedAt grade.gradedAt').sort({ 'grade.gradedAt': -1 }).limit(5).lean().exec(),
+      this.attemptModel.find({ userId, status: 'graded', released: true }).select('activityId courseId percent passed submittedAt gradedAt').sort({ submittedAt: -1 }).limit(5).lean().exec(),
+    ]);
+    const activityTitles = new Map(
+      (await this.activityModel.find({ _id: { $in: [...graded, ...attempts].map((item: any) => item.activityId) } }).select('title').lean().exec()).map((item: any) => [item._id.toString(), item.title]),
+    );
+    const recentGrades = [
+      ...graded.map((item: any) => ({ activityId: item.activityId, title: activityTitles.get(item.activityId.toString()), courseTitle: titleOf.get(item.courseId.toString()), percent: item.grade.percent, passed: item.grade.passed, at: item.grade.releasedAt ?? item.grade.gradedAt })),
+      ...attempts.map((item: any) => ({ activityId: item.activityId, title: activityTitles.get(item.activityId.toString()), courseTitle: titleOf.get(item.courseId.toString()), percent: item.percent, passed: item.passed, at: item.gradedAt ?? item.submittedAt })),
+    ]
+      .filter((item) => item.title)
+      .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
+      .slice(0, 5);
 
-  /** Institute details and website words, for every public page */
-  async site() {
-    const [institute, content] = await Promise.all([this.settings.getPublic(), this.content()]);
-    return { institute, content };
-  }
-
-  // ---------------------------------------------------------------- Public catalogue
-
-  /** Everything the home page needs, in one call */
-  async home() {
-    const programmes = await this.programmeModel
-      .find({ isPublished: true })
-      .select('title slug summary duration certificateType learningModes levels selfPacedOpen selfPacedPrice accessMonths order coverImage')
-      .sort({ order: 1, createdAt: 1 })
-      .lean()
-      .exec();
-    const featured: any = programmes[0] ?? null;
-
-    let path: any[] | null = null;
-    if (featured) {
-      const courses = await this.courseModel
-        .find({ programmeId: featured._id, isPublished: true })
-        .select('title programmeLevelId order')
-        .sort({ order: 1 })
+    const [schedule, attendance, news, places, certificates, certificateCount] = await Promise.all([
+      this.classSessions.mySchedule(user.sub, {} as any).catch(() => []),
+      this.classSessions.myAttendance(user.sub).catch(() => []),
+      this.announcements.listMine(user.sub, user.roles, { limit: 3 } as any).catch(() => ({ items: [] })),
+      this.placeModel
+        .find({ userId, status: { $in: ['active', 'payment_overdue', 'awaiting_payment'] } })
+        .populate('programmeId', 'title slug')
+        .populate('cohortId', 'name')
         .lean()
-        .exec();
-      path = [...(featured.levels ?? [])]
-        .sort((a: any, b: any) => a.order - b.order)
-        .map((level: any) => ({
-          _id: level._id,
-          name: level.name,
-          description: level.description,
-          courses: courses.filter((course: any) => course.programmeLevelId?.toString() === level._id.toString()).map((course: any) => course.title),
-        }));
-    }
-
-    const [cohorts, shortCourses] = await Promise.all([this.upcomingCohorts(), this.shortCourses(3)]);
-    const featuredCohort = featured ? cohorts.find((cohort) => cohort.programme.slug === featured.slug) ?? null : null;
-    const cheapest = shortCourses.reduce<number | null>((low, course) => (course.price > 0 && (low === null || course.price < low) ? course.price : low), null);
+        .exec(),
+      this.certificateModel.find({ userId, status: 'valid' }).select('title type code number issuedAt').sort({ issuedAt: -1 }).limit(3).lean().exec(),
+      this.certificateModel.countDocuments({ userId, status: 'valid' }).exec(),
+    ]);
 
     return {
-      featured: featured
-        ? {
-            title: featured.title,
-            slug: featured.slug,
-            summary: featured.summary,
-            duration: featured.duration,
-            selfPacedOpen: featured.selfPacedOpen,
-            selfPacedPrice: featured.selfPacedPrice,
-            accessMonths: featured.accessMonths,
-            path,
-          }
-        : null,
-      prices: {
-        shortCourseFrom: cheapest,
-        selfPaced: featured?.selfPacedOpen ? featured.selfPacedPrice : null,
-        cohort: featuredCohort ? { price: featuredCohort.price, instalmentCount: featuredCohort.instalmentCount } : null,
-      },
-      cohorts: cohorts.slice(0, 4),
-      programmes: programmes.map((programme: any) => ({
-        title: programme.title,
-        slug: programme.slug,
-        summary: programme.summary,
-        duration: programme.duration,
-        certificateType: programme.certificateType,
-        learningModes: programme.learningModes,
-        levels: (programme.levels ?? []).length,
-      })),
-      shortCourses,
-    };
-  }
-
-  /** Cohorts taking applications, soonest first */
-  async upcomingCohorts() {
-    const programmes = await this.programmeModel.find({ isPublished: true }).select('title slug').lean().exec();
-    const bySlug = new Map(programmes.map((programme: any) => [programme._id.toString(), programme]));
-    const now = Date.now();
-    const cohorts = await this.cohortModel
-      .find({ status: 'open', programmeId: { $in: programmes.map((programme: any) => programme._id) } })
-      .select('programmeId name startDate endDate applicationDeadline mode venue price instalmentCount capacity')
-      .sort({ startDate: 1 })
-      .lean()
-      .exec();
-    const open = cohorts.filter((cohort: any) => !cohort.applicationDeadline || new Date(cohort.applicationDeadline).getTime() + DAY_MS > now);
-    return Promise.all(
-      open.map(async (cohort: any) => {
-        const programme: any = bySlug.get(cohort.programmeId.toString());
+      firstName: person?.firstName ?? '',
+      continueLearning,
+      dueSoon: dueSoon.slice(0, 6),
+      recentGrades,
+      upcomingClasses: (schedule as any[]).filter((item) => item.status === 'scheduled' && new Date(item.endsAt) > now).slice(0, 3),
+      attendance,
+      announcements: (news as any).items ?? [],
+      programmes: places.map((place: any) => {
+        const next = [...(place.instalments ?? [])].filter((item: any) => !item.paidAt).sort((a: any, b: any) => a.number - b.number)[0];
         return {
-          _id: cohort._id,
-          name: cohort.name,
-          programme: { title: programme?.title ?? '', slug: programme?.slug ?? '' },
-          startDate: cohort.startDate,
-          endDate: cohort.endDate ?? null,
-          applicationDeadline: cohort.applicationDeadline ?? null,
-          mode: cohort.mode,
-          venue: cohort.venue,
-          price: cohort.price ?? 0,
-          instalmentCount: cohort.instalmentCount ?? 1,
-          placesLeft: cohort.capacity ? Math.max(0, cohort.capacity - (await this.enrollments.takenPlaces(cohort._id))) : null,
+          _id: place._id,
+          title: place.programmeId?.title ?? 'Programme',
+          slug: place.programmeId?.slug ?? '',
+          track: place.track,
+          cohortName: place.cohortId?.name ?? null,
+          status: place.status,
+          nextPayment: next ? { amount: next.amount, dueDate: next.dueDate, number: next.number, of: place.instalments.length } : null,
+          accessExpiresAt: place.accessExpiresAt ?? null,
         };
       }),
-    );
-  }
-
-  /** Published courses anyone can buy on their own */
-  async shortCourses(limit?: number) {
-    const query = this.courseModel
-      .find({ isPublished: true, programmeOnly: { $ne: true } })
-      .select('title description thumbnail price levelId grantedSkills instructors programmeId order')
-      .sort({ order: 1, createdAt: 1 });
-    if (limit) query.limit(limit);
-    const courses = await query.lean().exec();
-    return this.describeCourses(courses);
-  }
-
-  /** One short course with its outline. Lesson content is never included. */
-  async shortCourse(id: string) {
-    if (!Types.ObjectId.isValid(id)) throw new NotFoundException('This course is not available.');
-    const course = await this.courseModel.findOne({ _id: oid(id), isPublished: true, programmeOnly: { $ne: true } }).lean().exec();
-    if (!course) throw new NotFoundException('This course is not available.');
-    const [described] = await this.describeCourses([course]);
-    const [sections, lessons] = await Promise.all([
-      this.sectionModel.find({ courseId: course._id, isPublished: true }).select('title description order weekNumber').sort({ order: 1 }).lean().exec(),
-      this.lessonModel.find({ courseId: course._id, isPublished: true }).select('sectionId title contentType estimatedDuration isFree order').sort({ order: 1 }).lean().exec(),
-    ]);
-    return {
-      ...described,
-      outline: sections.map((section: any) => ({
-        _id: section._id,
-        title: section.title,
-        description: section.description ?? '',
-        lessons: lessons
-          .filter((lesson: any) => lesson.sectionId.toString() === section._id.toString())
-          .map((lesson: any) => ({ _id: lesson._id, title: lesson.title, contentType: lesson.contentType, minutes: lesson.estimatedDuration ?? null, isFree: lesson.isFree })),
-      })),
+      certificates,
+      counts: { courses: enrollments.length, completed: enrollments.filter((item: any) => item.status === 'COMPLETED').length, certificates: certificateCount },
     };
   }
 
-  private async describeCourses(courses: any[]) {
-    if (!courses.length) return [];
-    const db = this.courseModel.db;
-    const ids = courses.map((course) => course._id);
-    const [stats, levels, skills, instructors, programmes] = await Promise.all([
-      this.lessonModel
-        .aggregate([
-          { $match: { courseId: { $in: ids }, isPublished: true } },
-          { $group: { _id: '$courseId', lessons: { $sum: 1 }, minutes: { $sum: { $ifNull: ['$estimatedDuration', 0] } } } },
-        ])
-        .exec(),
-      db.collection('learnerlevels').find({ _id: { $in: courses.map((course) => course.levelId).filter(Boolean) } }).project({ name: 1 }).toArray(),
-      db.collection('skills').find({ _id: { $in: courses.flatMap((course) => course.grantedSkills ?? []) } }).project({ name: 1 }).toArray(),
-      this.userModel.find({ _id: { $in: courses.flatMap((course) => course.instructors ?? []) } }).select('firstName lastName').lean().exec(),
-      this.programmeModel.find({ _id: { $in: courses.map((course) => course.programmeId).filter(Boolean) } }).select('title slug').lean().exec(),
-    ]);
-    const statById = new Map(stats.map((row: any) => [row._id.toString(), row]));
-    const levelById = new Map(levels.map((level: any) => [level._id.toString(), level.name]));
-    const skillById = new Map(skills.map((skill: any) => [skill._id.toString(), skill.name]));
-    const personById = new Map(instructors.map((person: any) => [person._id.toString(), [person.firstName, person.lastName].filter(Boolean).join(' ')]));
-    const programmeById = new Map(programmes.map((programme: any) => [programme._id.toString(), { title: programme.title, slug: programme.slug }]));
+  // ---------------------------------------------------------------- Teaching dashboard
 
-    return courses.map((course) => {
-      const stat: any = statById.get(course._id.toString());
-      return {
+  async teaching(user: AuthUser) {
+    const now = Date.now();
+    const courses = await this.courseModel.find(await this.access.manageableCoursesFilter(user)).select('title isPublished').sort({ title: 1 }).lean().exec();
+    const courseIds = courses.map((course: any) => course._id);
+    const cohortIds = await this.cohortAccess.manageableCohortIds(user);
+    const cohortScope = cohortIds === 'all' ? {} : { cohortId: { $in: cohortIds } };
+
+    const [waitingWork, waitingAnswers, recentlyGraded, unanswered, openReports] = await Promise.all([
+      this.submissionModel.find({ courseId: { $in: courseIds }, status: 'submitted', $or: [{ reviewMode: 'instructor' }, { peerFallback: true }] }).select('current.submittedAt').lean().exec(),
+      this.attemptModel.find({ courseId: { $in: courseIds }, status: 'submitted', needsMarking: true }).select('submittedAt').lean().exec(),
+      this.submissionModel.find({ courseId: { $in: courseIds }, 'grade.gradedAt': { $gte: new Date(now - 30 * DAY) }, 'grade.gradedBy': { $ne: null } }).select('current.submittedAt grade.gradedAt').lean().exec(),
+      this.threadModel.countDocuments({ kind: 'question', acceptedReplyId: null, hidden: false, $or: [{ space: 'course', courseId: { $in: courseIds } }, { space: 'cohort', ...cohortScope }] }).exec(),
+      this.reportModel.countDocuments({ status: 'open', $or: [{ courseId: { $in: courseIds } }, { cohortId: { $ne: null }, ...cohortScope }] }).exec(),
+    ]);
+    const waitingSince = [...waitingWork.map((item: any) => item.current?.submittedAt), ...waitingAnswers.map((item: any) => item.submittedAt)].filter(Boolean).map((date) => new Date(date).getTime());
+    const turnaround = recentlyGraded.map((item: any) => new Date(item.grade.gradedAt).getTime() - new Date(item.current.submittedAt).getTime()).filter((ms) => ms > 0);
+
+    const startOfToday = new Date(new Date().setHours(0, 0, 0, 0));
+    const sessions = await this.db
+      .collection('classsessions')
+      .find({ ...cohortScope, status: 'scheduled', startsAt: { $gte: startOfToday, $lte: new Date(now + 7 * DAY) } })
+      .sort({ startsAt: 1 })
+      .limit(6)
+      .toArray();
+    const sessionCohorts = new Map((await this.cohortModel.find({ _id: { $in: sessions.map((item: any) => item.cohortId) } }).select('name').lean().exec()).map((item: any) => [item._id.toString(), item.name]));
+    const marked = new Set((await this.db.collection('attendancerecords').distinct('sessionId', { sessionId: { $in: sessions.map((item: any) => item._id) } })).map(String));
+
+    const risk = new Map<string, { userId: string; name: string; studentId: string | null; courses: Set<string>; reasons: Set<string> }>();
+    const flag = (userId: string, who: string, studentId: string | null, course: string | null, reason: string) => {
+      const entry = risk.get(userId) ?? { userId, name: who, studentId, courses: new Set<string>(), reasons: new Set<string>() };
+      if (course) entry.courses.add(course);
+      entry.reasons.add(reason);
+      risk.set(userId, entry);
+    };
+
+    const courseRows = [];
+    const learnerIds = new Set<string>();
+    for (const course of courses.slice(0, 12) as any[]) {
+      const book = await this.gradebook.forCourse(user, course._id.toString()).catch(() => null);
+      const progress = await this.enrollmentModel.aggregate([{ $match: { courseId: course._id } }, { $group: { _id: null, average: { $avg: '$progressPercentage' } } }]).exec();
+      for (const row of book?.rows ?? []) {
+        learnerIds.add(row.userId);
+        if (row.status === 'at_risk' || row.status === 'failed') {
+          flag(row.userId, row.name, row.studentId, course.title, row.status === 'failed' ? 'Did not pass the course' : 'Course grade below the pass mark, or a required activity failed');
+        }
+      }
+      courseRows.push({
         _id: course._id,
         title: course.title,
-        description: course.description ?? '',
-        thumbnail: course.thumbnail ?? null,
-        price: course.price ?? 0,
-        level: course.levelId ? levelById.get(course.levelId.toString()) ?? null : null,
-        lessons: stat?.lessons ?? 0,
-        minutes: stat?.minutes ?? 0,
-        skills: (course.grantedSkills ?? []).map((id: Types.ObjectId) => skillById.get(id.toString())).filter(Boolean),
-        instructors: (course.instructors ?? []).map((id: Types.ObjectId) => personById.get(id.toString())).filter(Boolean),
-        programme: course.programmeId ? programmeById.get(course.programmeId.toString()) ?? null : null,
+        isPublished: course.isPublished,
+        learners: book?.summary.learners ?? 0,
+        averageProgress: progress[0]?.average ? Math.round(progress[0].average) : 0,
+        averageGrade: book?.summary.average ?? null,
+        atRisk: book?.summary.atRisk ?? 0,
+      });
+    }
+
+    const runningCohorts = await this.cohortModel.find({ ...(cohortIds === 'all' ? {} : { _id: { $in: cohortIds } }), status: 'running' }).select('_id').lean().exec();
+    for (const cohort of runningCohorts as any[]) {
+      const report = await this.classSessions.cohortAttendance(user, cohort._id.toString()).catch(() => null);
+      for (const learner of report?.learners ?? []) {
+        learnerIds.add(learner.userId);
+        if (learner.rate !== null && learner.rate < 75) flag(learner.userId, learner.name, learner.studentId, null, `Attendance ${learner.rate}%`);
+      }
+    }
+
+    const idle = await this.userModel
+      .find({ _id: { $in: [...learnerIds].map(oid) }, $or: [{ lastLogin: { $lt: new Date(now - 14 * DAY) } }, { lastLogin: null }] })
+      .select('firstName lastName email studentId lastLogin')
+      .lean()
+      .exec();
+    for (const person of idle as any[]) {
+      const days = person.lastLogin ? Math.floor((now - new Date(person.lastLogin).getTime()) / DAY) : null;
+      flag(person._id.toString(), name(person), person.studentId ?? null, null, days === null ? 'Has never signed in' : `Not signed in for ${days} days`);
+    }
+
+    const hardest = await this.attemptModel
+      .aggregate([
+        { $match: { courseId: { $in: courseIds }, status: 'graded' } },
+        { $unwind: '$answers' },
+        { $match: { 'answers.correct': { $ne: null } } },
+        { $group: { _id: { activityId: '$activityId', questionId: '$answers.questionId' }, total: { $sum: 1 }, correct: { $sum: { $cond: ['$answers.correct', 1, 0] } } } },
+        { $match: { total: { $gte: 3 } } },
+        { $project: { total: 1, rate: { $divide: ['$correct', '$total'] } } },
+        { $sort: { rate: 1 } },
+        { $limit: 5 },
+      ])
+      .exec();
+    const hardActivities = await this.activityModel.find({ _id: { $in: hardest.map((item: any) => item._id.activityId) } }).select('title questions._id questions.text').lean().exec();
+
+    return {
+      marking: {
+        waiting: waitingSince.length,
+        oldestHours: waitingSince.length ? Math.round((now - Math.min(...waitingSince)) / HOUR) : null,
+        averageTurnaroundHours: turnaround.length ? round(turnaround.reduce((sum, ms) => sum + ms, 0) / turnaround.length / HOUR) : null,
+      },
+      discussions: { unanswered, openReports },
+      classes: sessions.map((item: any) => ({
+        _id: item._id,
+        title: item.title,
+        startsAt: item.startsAt,
+        endsAt: item.endsAt,
+        cohortName: sessionCohorts.get(item.cohortId.toString()) ?? 'Cohort',
+        attendanceTaken: marked.has(item._id.toString()),
+        started: new Date(item.startsAt).getTime() <= now,
+      })),
+      courses: courseRows,
+      atRisk: [...risk.values()]
+        .map((entry) => ({ userId: entry.userId, name: entry.name, studentId: entry.studentId, courses: [...entry.courses], reasons: [...entry.reasons] }))
+        .sort((a, b) => b.reasons.length - a.reasons.length)
+        .slice(0, 20),
+      hardestQuestions: hardest.map((item: any) => {
+        const activity: any = hardActivities.find((entry: any) => entry._id.toString() === item._id.activityId.toString());
+        const question = activity?.questions?.find((entry: any) => entry._id.toString() === item._id.questionId.toString());
+        return { activityId: item._id.activityId, activityTitle: activity?.title ?? 'Activity', question: question?.text ?? 'Question', correctRate: Math.round(item.rate * 100), answers: item.total };
+      }),
+    };
+  }
+
+  // ---------------------------------------------------------------- Founder dashboard
+
+  async overview() {
+    const now = new Date();
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const yearStart = new Date(now.getFullYear(), 0, 1);
+    const sixMonths = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+    const payments = this.db.collection('payments');
+    const sum = async (match: Record<string, unknown>) => (await payments.aggregate([{ $match: { status: 'success', ...match } }, { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } }]).toArray())[0] ?? { total: 0, count: 0 };
+
+    const [thisMonth, lastMonth, thisYear, byMonth, renewalsPaid] = await Promise.all([
+      sum({ paidAt: { $gte: monthStart } }),
+      sum({ paidAt: { $gte: lastMonthStart, $lt: monthStart } }),
+      sum({ paidAt: { $gte: yearStart } }),
+      payments
+        .aggregate([
+          { $match: { status: 'success', paidAt: { $gte: sixMonths } } },
+          { $group: { _id: { y: { $year: '$paidAt' }, m: { $month: '$paidAt' }, type: '$type' }, total: { $sum: '$amount' } } },
+        ])
+        .toArray(),
+      sum({ purpose: 'renewal', paidAt: { $gte: new Date(now.getTime() - 30 * DAY) } }),
+    ]);
+    const months = Array.from({ length: 6 }, (_, index) => {
+      const date = new Date(now.getFullYear(), now.getMonth() - 5 + index, 1);
+      const of = (type: string) => byMonth.find((row: any) => row._id.y === date.getFullYear() && row._id.m === date.getMonth() + 1 && row._id.type === type)?.total ?? 0;
+      return { month: new Intl.DateTimeFormat('en-NG', { month: 'short', year: 'numeric' }).format(date), course: of('course'), programme: of('programme') };
+    });
+
+    const owed = (
+      await this.placeModel
+        .aggregate([
+          { $match: { status: { $in: ['active', 'payment_overdue'] } } },
+          { $unwind: '$instalments' },
+          { $match: { 'instalments.paidAt': null } },
+          {
+            $group: {
+              _id: null,
+              outstanding: { $sum: '$instalments.amount' },
+              overdue: { $sum: { $cond: [{ $lt: ['$instalments.dueDate', now] }, '$instalments.amount', 0] } },
+              overdueLearners: { $addToSet: { $cond: [{ $lt: ['$instalments.dueDate', now] }, '$userId', null] } },
+            },
+          },
+        ])
+        .exec()
+    )[0];
+
+    const [students, newStudents, activeStudents, places, applications, certificates, certificatesThisMonth, enquiries, markingWork, markingAnswers, reports, endingSoon] = await Promise.all([
+      this.userModel.countDocuments({ roles: 'STUDENT' }).exec(),
+      this.userModel.countDocuments({ roles: 'STUDENT', createdAt: { $gte: monthStart } }).exec(),
+      this.userModel.countDocuments({ roles: 'STUDENT', lastLogin: { $gte: new Date(now.getTime() - 30 * DAY) } }).exec(),
+      this.placeModel.aggregate([{ $match: { status: { $in: ['active', 'payment_overdue'] } } }, { $group: { _id: '$track', count: { $sum: 1 } } }]).exec(),
+      this.applicationModel.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]).exec(),
+      this.certificateModel.countDocuments({ status: 'valid' }).exec(),
+      this.certificateModel.countDocuments({ status: 'valid', issuedAt: { $gte: monthStart } }).exec(),
+      this.db.collection('enquiries').countDocuments({ status: 'new' }),
+      this.submissionModel.countDocuments({ status: 'submitted', $or: [{ reviewMode: 'instructor' }, { peerFallback: true }] }).exec(),
+      this.attemptModel.countDocuments({ status: 'submitted', needsMarking: true }).exec(),
+      this.reportModel.countDocuments({ status: 'open' }).exec(),
+      this.placeModel.countDocuments({ track: 'self_paced', status: 'active', accessExpiresAt: { $gte: now, $lte: new Date(now.getTime() + 30 * DAY) } }).exec(),
+    ]);
+
+    const cohorts = await this.cohortModel.find({ status: { $in: ['open', 'running'] } }).populate('programmeId', 'title').sort({ startDate: 1 }).lean().exec();
+    const cohortRows = [];
+    for (const cohort of cohorts as any[]) {
+      const [money] = await this.placeModel
+        .aggregate([
+          { $match: { cohortId: cohort._id, status: { $in: ['active', 'payment_overdue', 'completed'] } } },
+          { $group: { _id: null, places: { $sum: 1 }, expected: { $sum: '$totalPrice' }, collected: { $sum: '$amountPaid' } } },
+        ])
+        .exec();
+      const sessionIds = await this.db.collection('classsessions').distinct('_id', { cohortId: cohort._id, status: 'scheduled', startsAt: { $lte: now } });
+      const [attendance] = await this.db
+        .collection('attendancerecords')
+        .aggregate([{ $match: { sessionId: { $in: sessionIds } } }, { $group: { _id: null, marked: { $sum: 1 }, attended: { $sum: { $cond: [{ $in: ['$status', ['present', 'late']] }, 1, 0] } } } }])
+        .toArray();
+      cohortRows.push({
+        _id: cohort._id,
+        name: cohort.name,
+        programme: cohort.programmeId?.title ?? '',
+        status: cohort.status,
+        startDate: cohort.startDate,
+        capacity: cohort.capacity ?? null,
+        places: money?.places ?? 0,
+        expected: money?.expected ?? 0,
+        collected: money?.collected ?? 0,
+        attendance: attendance?.marked ? Math.round((attendance.attended / attendance.marked) * 100) : null,
+      });
+    }
+
+    const statusCount = (status: string) => applications.find((row: any) => row._id === status)?.count ?? 0;
+    return {
+      revenue: { thisMonth: thisMonth.total, lastMonth: lastMonth.total, thisYear: thisYear.total, paymentsThisMonth: thisMonth.count, months },
+      owed: { outstanding: owed?.outstanding ?? 0, overdue: owed?.overdue ?? 0, overdueLearners: (owed?.overdueLearners ?? []).filter(Boolean).length },
+      learners: {
+        total: students,
+        newThisMonth: newStudents,
+        activeLast30Days: activeStudents,
+        cohortPlaces: places.find((row: any) => row._id === 'cohort')?.count ?? 0,
+        selfPacedPlaces: places.find((row: any) => row._id === 'self_paced')?.count ?? 0,
+      },
+      admissions: {
+        awaitingDecision: statusCount('under_review') + statusCount('placement'),
+        offered: statusCount('admitted'),
+        enrolled: statusCount('enrolled'),
+        waitlisted: statusCount('waitlisted'),
+        rejected: statusCount('rejected'),
+        expired: statusCount('offer_expired'),
+        total: applications.reduce((total: number, row: any) => total + row.count, 0),
+      },
+      renewals: { endingWithin30Days: endingSoon, paidLast30Days: renewalsPaid.count, paidAmountLast30Days: renewalsPaid.total },
+      certificates: { total: certificates, thisMonth: certificatesThisMonth },
+      attention: { newEnquiries: enquiries, markingBacklog: markingWork + markingAnswers, openReports: reports },
+      cohorts: cohortRows,
+    };
+  }
+
+  /** Successful payments in a date range, newest first */
+  async paymentsReport(from?: string, to?: string) {
+    const end = to ? new Date(new Date(to).getTime() + DAY) : new Date();
+    const start = from ? new Date(from) : new Date(end.getTime() - 31 * DAY);
+    const rows = await this.db.collection('payments').find({ status: 'success', paidAt: { $gte: start, $lt: end } }).sort({ paidAt: -1 }).limit(5000).toArray();
+    const people = await this.userModel.find({ _id: { $in: rows.map((row: any) => row.userId) } }).select('firstName lastName email studentId').lean().exec();
+    const personById = new Map(people.map((person: any) => [person._id.toString(), person]));
+    return rows.map((row: any) => {
+      const person: any = personById.get(row.userId?.toString());
+      return {
+        paidAt: row.paidAt,
+        reference: row.reference,
+        name: name(person),
+        email: person?.email ?? '',
+        studentId: person?.studentId ?? '',
+        type: row.type,
+        purpose: row.purpose ?? '',
+        description: row.description ?? '',
+        amount: row.amount,
       };
     });
   }
-
-  // ---------------------------------------------------------------- Enquiries
-
-  async createEnquiry(dto: CreateEnquiryDto) {
-    // A filled-in hidden field means a bot. Pretend all is well and keep nothing.
-    if (dto.website?.trim()) return { received: true };
-
-    const email = dto.email.trim().toLowerCase();
-    const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
-    const [fromThisEmail, recent] = await Promise.all([
-      this.enquiryModel.countDocuments({ email, createdAt: { $gt: hourAgo } }).exec(),
-      this.enquiryModel.countDocuments({ createdAt: { $gt: new Date(Date.now() - 10 * 60 * 1000) } }).exec(),
-    ]);
-    if (fromThisEmail >= 3) throw new HttpException("We've already received your messages. We'll reply soon.", HttpStatus.TOO_MANY_REQUESTS);
-    if (recent >= 30) throw new HttpException('We are receiving a lot of messages right now. Please try again in a few minutes.', HttpStatus.TOO_MANY_REQUESTS);
-
-    const enquiry = await this.enquiryModel.create({
-      name: dto.name.trim(),
-      email,
-      phone: dto.phone?.trim() ?? '',
-      topic: dto.topic,
-      message: dto.message.trim(),
-    });
-
-    const admins = await this.userModel.find({ roles: { $in: ['ADMIN', 'SUPER_ADMIN'] }, isActive: { $ne: false } }).distinct('_id').exec();
-    if (admins.length) {
-      await this.notifications.notify({
-        userIds: admins,
-        type: 'general',
-        title: `New enquiry from ${enquiry.name}`,
-        body: enquiry.message.slice(0, 140),
-        link: '/admin/enquiries',
-      });
-    }
-    return { received: true };
-  }
-
-  async listEnquiries(query: ListEnquiriesQueryDto) {
-    const page = query.page ?? 1;
-    const filter = query.status ? { status: query.status } : {};
-    const [items, total, counts] = await Promise.all([
-      this.enquiryModel
-        .find(filter)
-        .populate('handledBy', 'firstName lastName')
-        .sort({ createdAt: -1 })
-        .skip((page - 1) * ENQUIRY_PAGE)
-        .limit(ENQUIRY_PAGE)
-        .lean()
-        .exec(),
-      this.enquiryModel.countDocuments(filter).exec(),
-      this.enquiryModel.aggregate<{ _id: string; count: number }>([{ $group: { _id: '$status', count: { $sum: 1 } } }]).exec(),
-    ]);
-    return { items, total, page, pageSize: ENQUIRY_PAGE, statusCounts: Object.fromEntries(counts.map((row) => [row._id, row.count])) };
-  }
-
-  async updateEnquiry(user: AuthUser, id: string, dto: UpdateEnquiryDto) {
-    if (!Types.ObjectId.isValid(id)) throw new BadRequestException('This enquiry does not exist.');
-    const set: Record<string, unknown> = { handledBy: oid(user.sub), handledAt: new Date() };
-    if (dto.status) set.status = dto.status;
-    if (dto.staffNote !== undefined) set.staffNote = dto.staffNote.trim();
-    const updated = await this.enquiryModel
-      .findByIdAndUpdate(id, { $set: set }, { new: true })
-      .populate('handledBy', 'firstName lastName')
-      .lean()
-      .exec();
-    if (!updated) throw new NotFoundException('This enquiry does not exist.');
-    return updated;
-  }
-
-  newEnquiryCount() {
-    return this.enquiryModel.countDocuments({ status: EnquiryStatus.NEW }).exec();
-  }
 }
 '@
 
-Write-ProjectFile "src/website/website.controller.ts" @'
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+Write-ProjectFile "src/dashboards/dashboards.controller.ts" @'
+import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
 import type { AuthRequest } from '../auth/auth-user';
 import { AuthGuard } from '../auth/auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { UserRole } from '../users/roles';
-import { CreateEnquiryDto, ListEnquiriesQueryDto, UpdateEnquiryDto, UpdateSiteContentDto } from './website.dto';
-import { WebsiteService } from './website.service';
+import { DashboardsService } from './dashboards.service';
 
-/** The public website. No sign-in, nothing private. */
-@Controller('public')
-export class PublicWebsiteController {
-  constructor(private readonly website: WebsiteService) {}
+@UseGuards(AuthGuard)
+@Controller('dashboard')
+export class LearnerDashboardController {
+  constructor(private readonly dashboards: DashboardsService) {}
 
-  @Get('site')
-  site() {
-    return this.website.site();
-  }
-
-  @Get('home')
-  home() {
-    return this.website.home();
-  }
-
-  @Get('cohorts')
-  cohorts() {
-    return this.website.upcomingCohorts();
-  }
-
-  @Get('courses')
-  courses() {
-    return this.website.shortCourses();
-  }
-
-  @Get('courses/:id')
-  course(@Param('id') id: string) {
-    return this.website.shortCourse(id);
-  }
-
-  @Post('enquiries')
-  @HttpCode(HttpStatus.CREATED)
-  enquire(@Body() dto: CreateEnquiryDto) {
-    return this.website.createEnquiry(dto);
+  @Get('learner')
+  learner(@Req() req: AuthRequest) {
+    return this.dashboards.learner(req.user);
   }
 }
 
-/** Admins: website words */
 @UseGuards(AuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN)
-@Controller('admin/site-content')
-export class AdminSiteContentController {
-  constructor(private readonly website: WebsiteService) {}
+@Controller('admin/dashboard')
+export class AdminDashboardController {
+  constructor(private readonly dashboards: DashboardsService) {}
 
-  @Get()
-  get() {
-    return this.website.content();
+  @Get('teaching')
+  @Roles(UserRole.ADMIN, UserRole.COORDINATOR, UserRole.INSTRUCTOR)
+  teaching(@Req() req: AuthRequest) {
+    return this.dashboards.teaching(req.user);
   }
 
-  @Put()
-  update(@Body() dto: UpdateSiteContentDto) {
-    return this.website.updateContent(dto);
-  }
-}
-
-/** Admins and coordinators: the contact form inbox */
-@UseGuards(AuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN, UserRole.COORDINATOR)
-@Controller('admin/enquiries')
-export class AdminEnquiriesController {
-  constructor(private readonly website: WebsiteService) {}
-
-  @Get()
-  list(@Query() query: ListEnquiriesQueryDto) {
-    return this.website.listEnquiries(query);
+  @Get('overview')
+  @Roles(UserRole.ADMIN)
+  overview() {
+    return this.dashboards.overview();
   }
 
-  @Patch(':id')
-  update(@Req() req: AuthRequest, @Param('id') id: string, @Body() dto: UpdateEnquiryDto) {
-    return this.website.updateEnquiry(req.user, id, dto);
+  @Get('reports/payments')
+  @Roles(UserRole.ADMIN)
+  payments(@Query('from') from?: string, @Query('to') to?: string) {
+    const valid = (value?: string) => (value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined);
+    return this.dashboards.paymentsReport(valid(from), valid(to));
   }
 }
 '@
 
-Write-ProjectFile "src/website/website.module.ts" @'
+Write-ProjectFile "src/dashboards/dashboards.module.ts" @'
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { ActivitiesModule } from '../activities/activities.module';
+import { AnnouncementsModule } from '../announcements/announcements.module';
+import { Application, ApplicationSchema } from '../applications/application.schema';
+import { Certificate, CertificateSchema } from '../certificates/certificate.schema';
+import { ClassSessionsModule } from '../class-sessions/class-sessions.module';
 import { Cohort, CohortSchema } from '../cohorts/cohort.schema';
 import { Course, CourseSchema } from '../courses/course.schema';
+import { DiscussionsModule } from '../discussions/discussions.module';
+import { Enrollment, EnrollmentSchema } from '../enrollments/enrollment.schema';
 import { Lesson, LessonSchema } from '../lessons/lesson.schema';
-import { Programme, ProgrammeSchema } from '../programmes/programme.schema';
-import { Section, SectionSchema } from '../sections/section.schema';
+import { ProgrammeEnrollment, ProgrammeEnrollmentSchema } from '../programme-enrollments/programme-enrollment.schema';
 import { User, UserSchema } from '../users/users.schema';
-import { Enquiry, EnquirySchema } from './enquiry.schema';
-import { SiteContent, SiteContentSchema } from './site-content.schema';
-import { AdminEnquiriesController, AdminSiteContentController, PublicWebsiteController } from './website.controller';
-import { WebsiteService } from './website.service';
+import { AdminDashboardController, LearnerDashboardController } from './dashboards.controller';
+import { DashboardsService } from './dashboards.service';
 
 @Module({
   imports: [
+    ActivitiesModule,
+    ClassSessionsModule,
+    AnnouncementsModule,
+    DiscussionsModule,
     MongooseModule.forFeature([
-      { name: SiteContent.name, schema: SiteContentSchema },
-      { name: Enquiry.name, schema: EnquirySchema },
+      { name: Enrollment.name, schema: EnrollmentSchema },
       { name: Course.name, schema: CourseSchema },
-      { name: Section.name, schema: SectionSchema },
       { name: Lesson.name, schema: LessonSchema },
-      { name: Programme.name, schema: ProgrammeSchema },
+      { name: ProgrammeEnrollment.name, schema: ProgrammeEnrollmentSchema },
       { name: Cohort.name, schema: CohortSchema },
       { name: User.name, schema: UserSchema },
+      { name: Application.name, schema: ApplicationSchema },
+      { name: Certificate.name, schema: CertificateSchema },
     ]),
   ],
-  providers: [WebsiteService],
-  controllers: [PublicWebsiteController, AdminSiteContentController, AdminEnquiriesController],
-  exports: [WebsiteService],
+  providers: [DashboardsService],
+  controllers: [LearnerDashboardController, AdminDashboardController],
 })
-export class WebsiteModule {}
+export class DashboardsModule {}
 '@
 
 Update-ProjectFile "src/app.module.ts" `
-  "import { DiscussionsModule } from './discussions/discussions.module';" `
-  "import { DiscussionsModule } from './discussions/discussions.module';`nimport { WebsiteModule } from './website/website.module';"
+  "import { CertificatesModule } from './certificates/certificates.module';" `
+  "import { CertificatesModule } from './certificates/certificates.module';`nimport { DashboardsModule } from './dashboards/dashboards.module';"
 Update-ProjectFile "src/app.module.ts" `
-  "    DiscussionsModule," `
-  "    DiscussionsModule,`n    WebsiteModule,"
+  "    CertificatesModule," `
+  "    CertificatesModule,`n    DashboardsModule,"
 
 Write-Host ""
 Write-Host "Done. Restart with: npm run start:dev"
