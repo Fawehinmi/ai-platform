@@ -1,109 +1,116 @@
 import {
-    Body,
-    Controller,
-    Delete,
-    Get,
-    HttpCode,
-    HttpStatus,
-    Param,
-    Patch,
-    Post,
-    UploadedFile,
-    UseGuards,
-    UseInterceptors,
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Req,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
+import { CourseAccessService } from '../access/course-access.service';
+import type { AuthRequest } from '../auth/auth-user';
+import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
+import { ReorderBodyDto } from '../common/common.dto';
+import { UserRole } from '../users/roles';
+import { CreateLessonDto, LessonAttachmentDto, UpdateLessonAttachmentDto, UpdateLessonDto } from './lessons.dto';
 import { LessonsService } from './lessons.service';
-import { CreateLessonDto, UpdateLessonDto, ReorderLessonsDto } from './lessons.dto';
-import { AuthGuard } from 'src/auth/auth.guard';
-import { RolesGuard } from 'src/auth/roles.guard';
-import { Roles } from 'src/auth/roles.decorator';
-import { UserRole } from 'src/users/users.schema';
-import { BadRequestException } from '@nestjs/common';
-
-const MB = 1024 * 1024;
 
 @UseGuards(AuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN)
+@Roles(UserRole.ADMIN, UserRole.COORDINATOR, UserRole.INSTRUCTOR)
 @Controller('admin')
 export class LessonsController {
-    constructor(private readonly lessonsService: LessonsService) { }
+  constructor(
+    private readonly lessonsService: LessonsService,
+    private readonly access: CourseAccessService,
+  ) {}
 
-    // GET /admin/sections/:sectionId/lessons
-    @Get('sections/:sectionId/lessons')
-    @HttpCode(HttpStatus.OK)
-    findBySection(@Param('sectionId') sectionId: string) {
-        return this.lessonsService.findBySection(sectionId);
-    }
+  @Get('sections/:sectionId/lessons')
+  async list(@Req() req: AuthRequest, @Param('sectionId') sectionId: string) {
+    await this.access.assertSection(req.user, sectionId);
+    return this.lessonsService.findBySection(sectionId);
+  }
 
-    // POST /admin/sections/:sectionId/lessons  — needs courseId in body
-    @Post('sections/:sectionId/lessons')
-    @HttpCode(HttpStatus.CREATED)
-    create(
-        @Param('sectionId') sectionId: string,
-        @Body() body: CreateLessonDto & { courseId: string },
-    ) {
-        const { courseId, ...dto } = body;
-        return this.lessonsService.create(sectionId, courseId, dto);
-    }
+  /** The course comes from the module, not from the request body. */
+  @Post('sections/:sectionId/lessons')
+  @HttpCode(HttpStatus.CREATED)
+  async create(@Req() req: AuthRequest, @Param('sectionId') sectionId: string, @Body() dto: CreateLessonDto) {
+    const courseId = await this.access.assertSection(req.user, sectionId);
+    return this.lessonsService.create(sectionId, courseId, dto);
+  }
 
-    // PATCH /admin/sections/:sectionId/lessons/reorder
-    @Patch('sections/:sectionId/lessons/reorder')
-    @HttpCode(HttpStatus.OK)
-    reorder(
-        @Param('sectionId') sectionId: string,
-        @Body() dto: ReorderLessonsDto,
-    ) {
-        return this.lessonsService.reorder(sectionId, dto.items);
-    }
+  @Patch('sections/:sectionId/lessons/reorder')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async reorder(@Req() req: AuthRequest, @Param('sectionId') sectionId: string, @Body() dto: ReorderBodyDto) {
+    await this.access.assertSection(req.user, sectionId);
+    await this.lessonsService.reorder(sectionId, dto.items);
+  }
 
-    // GET /admin/lessons/:lessonId
-    @Get('lessons/:lessonId')
-    @HttpCode(HttpStatus.OK)
-    findOne(@Param('lessonId') lessonId: string) {
-        return this.lessonsService.findOne(lessonId);
-    }
+  @Get('lessons/:lessonId')
+  async findOne(@Req() req: AuthRequest, @Param('lessonId') lessonId: string) {
+    await this.access.assertLesson(req.user, lessonId);
+    return this.lessonsService.findOne(lessonId);
+  }
 
-    // PATCH /admin/lessons/:lessonId
-    @Patch('lessons/:lessonId')
-    @HttpCode(HttpStatus.OK)
-    update(@Param('lessonId') lessonId: string, @Body() dto: UpdateLessonDto) {
-        return this.lessonsService.update(lessonId, dto);
-    }
+  @Patch('lessons/:lessonId')
+  async update(@Req() req: AuthRequest, @Param('lessonId') lessonId: string, @Body() dto: UpdateLessonDto) {
+    await this.access.assertLesson(req.user, lessonId);
+    return this.lessonsService.update(lessonId, dto);
+  }
 
-    // DELETE /admin/lessons/:lessonId
-    @Delete('lessons/:lessonId')
-    @HttpCode(HttpStatus.NO_CONTENT)
-    remove(@Param('lessonId') lessonId: string) {
-        return this.lessonsService.remove(lessonId);
-    }
+  @Delete('lessons/:lessonId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async remove(@Req() req: AuthRequest, @Param('lessonId') lessonId: string) {
+    await this.access.assertLesson(req.user, lessonId);
+    await this.lessonsService.remove(lessonId);
+  }
 
-    // POST /admin/lessons/:lessonId/upload
-    @Post('lessons/:lessonId/upload')
-    @HttpCode(HttpStatus.OK)
-    @UseInterceptors(
-        FileInterceptor('file', {
-            storage: memoryStorage(),
-            limits: { fileSize: 500 * MB }, // permissive limit; per-type check below
-        }),
-    )
-    async uploadFile(
-        @Param('lessonId') lessonId: string,
-        @UploadedFile() file: Express.Multer.File,
-        @Body('type') type: string,
-    ) {
-        if (!file) throw new BadRequestException('No file provided');
+  @Post('lessons/:lessonId/attachments')
+  @HttpCode(HttpStatus.CREATED)
+  async addAttachment(@Req() req: AuthRequest, @Param('lessonId') lessonId: string, @Body() dto: LessonAttachmentDto) {
+    await this.access.assertLesson(req.user, lessonId);
+    return this.lessonsService.addAttachment(lessonId, dto);
+  }
 
-        const fileType = type === 'video' ? 'video' : 'file';
-        const maxSize = fileType === 'video' ? 500 * MB : 20 * MB;
+  @Patch('lessons/:lessonId/attachments/:attachmentId')
+  async updateAttachment(
+    @Req() req: AuthRequest,
+    @Param('lessonId') lessonId: string,
+    @Param('attachmentId') attachmentId: string,
+    @Body() dto: UpdateLessonAttachmentDto,
+  ) {
+    await this.access.assertLesson(req.user, lessonId);
+    return this.lessonsService.updateAttachment(lessonId, attachmentId, dto);
+  }
 
-        if (file.size > maxSize) {
-            throw new BadRequestException(
-                `File too large. Max size for ${fileType} is ${fileType === 'video' ? '500MB' : '20MB'}`,
-            );
-        }
+  @Delete('lessons/:lessonId/attachments/:attachmentId')
+  async removeAttachment(@Req() req: AuthRequest, @Param('lessonId') lessonId: string, @Param('attachmentId') attachmentId: string) {
+    await this.access.assertLesson(req.user, lessonId);
+    return this.lessonsService.removeAttachment(lessonId, attachmentId);
+  }
 
-        return this.lessonsService.uploadFile(lessonId, file, fileType);
-    }
+  /** Older server-side upload. New screens use /admin/uploads/sign and upload straight to Cloudinary. */
+  @Post('lessons/:lessonId/upload')
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 } }))
+  async upload(
+    @Req() req: AuthRequest,
+    @Param('lessonId') lessonId: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Body('type') type: string,
+  ) {
+    if (!file) throw new BadRequestException('Choose a file to upload.');
+    if (type !== 'video' && type !== 'file') throw new BadRequestException('The upload type must be video or file.');
+    await this.access.assertLesson(req.user, lessonId);
+    return this.lessonsService.uploadFile(lessonId, file, type);
+  }
 }

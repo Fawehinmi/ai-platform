@@ -1,89 +1,86 @@
-import { Type } from 'class-transformer';
-import {
-    IsArray,
-    IsBoolean,
-    IsMongoId,
-    IsNotEmpty,
-    IsNumber,
-    IsOptional,
-    IsString,
-    IsUrl,
-    Min,
-    ValidateNested,
-} from 'class-validator';
+import { IsArray, IsBoolean, IsInt, IsMongoId, IsNotEmpty, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { ReorderBodyDto, ReorderEntryDto } from '../common/common.dto';
 
 export class CreateCourseDto {
-    @IsMongoId()
-    @IsNotEmpty()
-    levelId: string;
+  @IsMongoId({ message: 'Choose a difficulty.' })
+  levelId: string;
 
-    @IsString()
-    @IsNotEmpty()
-    title: string;
+  @IsString() @IsNotEmpty({ message: 'Give the course a title.' }) @MaxLength(150)
+  title: string;
 
-    @IsString()
-    @IsOptional()
-    description?: string;
+  @IsOptional() @IsString() @MaxLength(5000)
+  description?: string;
 
-    @IsUrl()
-    @IsOptional()
-    thumbnail?: string;
+  @IsOptional() @IsString() @MaxLength(500)
+  thumbnail?: string;
 
-    @IsNumber()
-    @Min(1)
-    @IsOptional()
-    order?: number;
+  @IsOptional() @IsInt() @Min(1)
+  order?: number;
 
-    @IsNumber()
-    @Min(0)
-    @IsOptional()
-    price?: number;
+  @IsOptional() @IsNumber() @Min(0)
+  price?: number;
+
+  @IsOptional() @IsArray() @IsMongoId({ each: true })
+  requiredSkills?: string[];
+
+  @IsOptional() @IsArray() @IsMongoId({ each: true })
+  grantedSkills?: string[];
+
+  @IsOptional() @IsMongoId()
+  programmeId?: string;
+
+  @IsOptional() @IsMongoId()
+  programmeLevelId?: string;
 }
 
 export class UpdateCourseDto {
-    @IsMongoId()
-    @IsOptional()
-    levelId?: string;
+  @IsOptional() @IsMongoId({ message: 'Choose a difficulty.' })
+  levelId?: string;
 
-    @IsString()
-    @IsOptional()
-    title?: string;
+  @IsOptional() @IsString() @IsNotEmpty({ message: 'Give the course a title.' }) @MaxLength(150)
+  title?: string;
 
-    @IsString()
-    @IsOptional()
-    description?: string;
+  @IsOptional() @IsString() @MaxLength(5000)
+  description?: string;
 
-    @IsString()
-    @IsOptional()
-    thumbnail?: string;
+  @IsOptional() @IsString() @MaxLength(500)
+  thumbnail?: string;
 
-    @IsNumber()
-    @Min(1)
-    @IsOptional()
-    order?: number;
+  @IsOptional() @IsInt() @Min(1)
+  order?: number;
 
-    @IsNumber()
-    @Min(0)
-    @IsOptional()
-    price?: number;
+  @IsOptional() @IsNumber() @Min(0)
+  price?: number;
 
-    @IsBoolean()
-    @IsOptional()
-    isPublished?: boolean;
+  @IsOptional() @IsBoolean()
+  isPublished?: boolean;
+
+  /** Only students of the course's programme can take it */
+  @IsOptional() @IsBoolean()
+  programmeOnly?: boolean;
+
+  @IsOptional() @IsArray() @IsMongoId({ each: true })
+  requiredSkills?: string[];
+
+  @IsOptional() @IsArray() @IsMongoId({ each: true })
+  grantedSkills?: string[];
 }
 
-export class ReorderItemDto {
-    @IsMongoId()
-    id: string;
+/** Moves a course into a programme level, or out of programmes (null). */
+export class CoursePlacementDto {
+  @IsOptional() @IsMongoId()
+  programmeId?: string | null;
 
-    @IsNumber()
-    @Min(1)
-    order: number;
+  @IsOptional() @IsMongoId()
+  programmeLevelId?: string | null;
 }
 
-export class ReorderCoursesDto {
-    @IsArray()
-    @ValidateNested({ each: true })
-    @Type(() => ReorderItemDto)
-    items: ReorderItemDto[];
+export class CourseListQueryDto {
+  @IsOptional() @IsMongoId()
+  levelId?: string;
+
+  @IsOptional() @IsMongoId()
+  programmeId?: string;
 }
+
+export { ReorderEntryDto as ReorderItemDto, ReorderBodyDto as ReorderCoursesDto };

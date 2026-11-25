@@ -1,83 +1,76 @@
-import {
-    Body,
-    Controller,
-    Delete,
-    Get,
-    HttpCode,
-    HttpStatus,
-    Param,
-    Patch,
-    Post,
-    UseGuards,
-    NotFoundException,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { CourseAccessService } from '../access/course-access.service';
+import type { AuthRequest } from '../auth/auth-user';
+import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
+import { QuestionIdsDto } from '../common/common.dto';
+import { UserRole } from '../users/roles';
+import { CreateAssessmentDto, CreateQuizQuestionDto, UpdateAssessmentDto } from './assessments.dto';
 import { AssessmentsService } from './assessments.service';
-import { CreateAssessmentDto, UpdateAssessmentDto, AddQuestionsDto } from './assessments.dto';
-import { AuthGuard } from 'src/auth/auth.guard';
-import { RolesGuard } from 'src/auth/roles.guard';
-import { Roles } from 'src/auth/roles.decorator';
-import { UserRole } from 'src/users/users.schema';
 
 @UseGuards(AuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN)
+@Roles(UserRole.ADMIN, UserRole.COORDINATOR, UserRole.INSTRUCTOR)
 @Controller('admin')
 export class AssessmentsController {
-    constructor(private readonly assessmentsService: AssessmentsService) {}
+  constructor(
+    private readonly assessmentsService: AssessmentsService,
+    private readonly access: CourseAccessService,
+  ) {}
 
-    // POST /admin/lessons/:lessonId/assessment
-    @Post('lessons/:lessonId/assessment')
-    @HttpCode(HttpStatus.CREATED)
-    create(
-        @Param('lessonId') lessonId: string,
-        @Body() body: CreateAssessmentDto & { courseId: string },
-    ) {
-        const { courseId, ...dto } = body;
-        return this.assessmentsService.create(lessonId, courseId, dto);
-    }
+  @Get('lessons/:lessonId/assessment')
+  async findByLesson(@Req() req: AuthRequest, @Param('lessonId') lessonId: string) {
+    await this.access.assertLesson(req.user, lessonId);
+    return this.assessmentsService.findByLesson(lessonId);
+  }
 
-    // GET /admin/lessons/:lessonId/assessment
-    @Get('lessons/:lessonId/assessment')
-    @HttpCode(HttpStatus.OK)
-    async findByLesson(@Param('lessonId') lessonId: string) {
-        const assessment = await this.assessmentsService.findByLesson(lessonId);
-        if (!assessment) throw new NotFoundException(`Assessment for lesson ${lessonId} not found`);
-        return assessment;
-    }
+  /** The course comes from the lesson, not from the request body. */
+  @Post('lessons/:lessonId/assessment')
+  @HttpCode(HttpStatus.CREATED)
+  async create(@Req() req: AuthRequest, @Param('lessonId') lessonId: string, @Body() dto: CreateAssessmentDto) {
+    const courseId = await this.access.assertLesson(req.user, lessonId);
+    return this.assessmentsService.create(lessonId, courseId, dto);
+  }
 
-    // PATCH /admin/assessments/:assessmentId
-    @Patch('assessments/:assessmentId')
-    @HttpCode(HttpStatus.OK)
-    update(
-        @Param('assessmentId') assessmentId: string,
-        @Body() dto: UpdateAssessmentDto,
-    ) {
-        return this.assessmentsService.update(assessmentId, dto);
-    }
+  @Get('assessments/:assessmentId')
+  async findOne(@Req() req: AuthRequest, @Param('assessmentId') assessmentId: string) {
+    await this.access.assertAssessment(req.user, assessmentId);
+    return this.assessmentsService.findOne(assessmentId);
+  }
 
-    // DELETE /admin/assessments/:assessmentId
-    @Delete('assessments/:assessmentId')
-    @HttpCode(HttpStatus.NO_CONTENT)
-    remove(@Param('assessmentId') assessmentId: string) {
-        return this.assessmentsService.remove(assessmentId);
-    }
+  @Patch('assessments/:assessmentId')
+  async update(@Req() req: AuthRequest, @Param('assessmentId') assessmentId: string, @Body() dto: UpdateAssessmentDto) {
+    await this.access.assertAssessment(req.user, assessmentId);
+    return this.assessmentsService.update(assessmentId, dto);
+  }
 
-    // POST /admin/assessments/:assessmentId/questions/add
-    @Post('assessments/:assessmentId/questions/add')
-    @HttpCode(HttpStatus.OK)
-    addQuestions(
-        @Param('assessmentId') assessmentId: string,
-        @Body() dto: AddQuestionsDto,
-    ) {
-        return this.assessmentsService.addQuestions(assessmentId, dto.questionIds);
-    }
+  @Delete('assessments/:assessmentId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async remove(@Req() req: AuthRequest, @Param('assessmentId') assessmentId: string) {
+    await this.access.assertAssessment(req.user, assessmentId);
+    await this.assessmentsService.remove(assessmentId);
+  }
 
-    // DELETE /admin/assessments/:assessmentId/questions/:questionId
-    @Delete('assessments/:assessmentId/questions/:questionId')
-    @HttpCode(HttpStatus.OK)
-    removeQuestion(
-        @Param('assessmentId') assessmentId: string,
-        @Param('questionId') questionId: string,
-    ) {
-        return this.assessmentsService.removeQuestion(assessmentId, questionId);
-    }
+  @Post('assessments/:assessmentId/questions/add')
+  async addQuestions(@Req() req: AuthRequest, @Param('assessmentId') assessmentId: string, @Body() dto: QuestionIdsDto) {
+    await this.access.assertAssessment(req.user, assessmentId);
+    return this.assessmentsService.addQuestions(assessmentId, dto.questionIds);
+  }
+
+  @Post('assessments/:assessmentId/questions')
+  @HttpCode(HttpStatus.CREATED)
+  async createQuestion(@Req() req: AuthRequest, @Param('assessmentId') assessmentId: string, @Body() dto: CreateQuizQuestionDto) {
+    await this.access.assertAssessment(req.user, assessmentId);
+    return this.assessmentsService.createQuestion(assessmentId, dto);
+  }
+
+  @Delete('assessments/:assessmentId/questions/:questionId')
+  async removeQuestion(
+    @Req() req: AuthRequest,
+    @Param('assessmentId') assessmentId: string,
+    @Param('questionId') questionId: string,
+  ) {
+    await this.access.assertAssessment(req.user, assessmentId);
+    return this.assessmentsService.removeQuestion(assessmentId, questionId);
+  }
 }

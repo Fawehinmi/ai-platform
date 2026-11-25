@@ -1,278 +1,299 @@
-import { BadRequestException, Injectable, NotFoundException, RawBodyRequest } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type { RawBodyRequest } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import axios from 'axios';
+import { InjectModel } from '@nestjs/mongoose';
+import type { Request } from 'express';
 import { Model, Types } from 'mongoose';
-import { Enrollment, EnrollmentDocument, EnrollmentStatus } from './enrollment.schema';
+import { Assessment } from '../assessments/assessment.schema';
+import { QuizAttempt } from '../assessments/quiz-attempt.schema';
 import { Course } from '../courses/course.schema';
+import { EligibilityService } from '../eligibility/eligibility.service';
+import { LearnerAccessService } from '../learner-access/learner-access.service';
 import { Lesson } from '../lessons/lesson.schema';
+import { PaymentStatus } from '../payments/payment.schema';
 import { PaymentsService } from '../payments/payments.service';
+import { PaystackService, PaystackTransaction } from '../paystack/paystack.service';
+import { ProgrammeCheckoutService } from '../programme-enrollments/programme-checkout.service';
 import { RewardsService } from '../rewards/rewards.service';
+import { SkillMasteryService } from '../skill-mastery/skill-mastery.service';
 import { UsersService } from '../users/users.service';
-import * as crypto from 'crypto';
+import { Enrollment, EnrollmentDocument, EnrollmentSource, EnrollmentStatus } from './enrollment.schema';
+
+const oid = (id: string) => new Types.ObjectId(id);
 
 @Injectable()
 export class EnrollmentsService {
-    constructor(
-        @InjectModel(Enrollment.name) private readonly enrollmentModel: Model<EnrollmentDocument>,
-        @InjectModel(Course.name) private readonly courseModel: Model<any>,
-        @InjectModel(Lesson.name) private readonly lessonModel: Model<any>,
-        private readonly paymentsService: PaymentsService,
-        private readonly rewardsService: RewardsService,
-        private readonly usersService: UsersService,
-        private readonly configService: ConfigService,
-    ) {}
+  private readonly logger = new Logger(EnrollmentsService.name);
 
-    async enroll(userId: string, courseId: string): Promise<EnrollmentDocument> {
-        const course = await this.courseModel.findOne({ _id: new Types.ObjectId(courseId), isPublished: true }).exec();
-        if (!course) {
-            throw new NotFoundException(`Published course ${courseId} not found`);
-        }
+  constructor(
+    @InjectModel(Enrollment.name) private readonly enrollmentModel: Model<EnrollmentDocument>,
+    @InjectModel(Course.name) private readonly courseModel: Model<any>,
+    @InjectModel(Lesson.name) private readonly lessonModel: Model<any>,
+    @InjectModel(Assessment.name) private readonly assessmentModel: Model<any>,
+    @InjectModel(QuizAttempt.name) private readonly quizAttemptModel: Model<any>,
+    private readonly paymentsService: PaymentsService,
+    private readonly rewardsService: RewardsService,
+    private readonly usersService: UsersService,
+    private readonly configService: ConfigService,
+    private readonly eligibilityService: EligibilityService,
+    private readonly skillMasteryService: SkillMasteryService,
+    private readonly paystack: PaystackService,
+    private readonly learnerAccess: LearnerAccessService,
+    private readonly programmeCheckout: ProgrammeCheckoutService,
+  ) {}
 
-        if (course.price > 0) {
-            throw new BadRequestException('Payment required for this course');
-        }
+  // ---------------------------------------------------------------- Enrolling in a single course
 
-        const existing = await this.enrollmentModel.findOne({
-            userId: new Types.ObjectId(userId) as any,
-            courseId: new Types.ObjectId(courseId) as any,
-        }).exec();
+  /** Free courses. Programme students get "programme students only" courses through their programme. */
+  async enroll(userId: string, courseId: string): Promise<EnrollmentDocument> {
+    const course = await this.courseModel.findOne({ _id: oid(courseId), isPublished: true }).exec();
+    if (!course) throw new NotFoundException('This course is not available.');
 
-        if (existing) {
-            return existing;
-        }
+    const access = await this.learnerAccess.check(userId, courseId);
+    if (access.allowed && access.enrollment) return access.enrollment;
 
-        const enrollment = await this.enrollmentModel.create({
-            userId: new Types.ObjectId(userId) as any,
-            courseId: new Types.ObjectId(courseId) as any,
-            progressPercentage: 0,
-            completedLessons: [],
-        });
+    if (course.programmeOnly) {
+      throw new ForbiddenException('This course is only for students of its programme.');
+    }
+    if (course.price > 0) {
+      throw new BadRequestException('This course needs payment before you can enroll.');
+    }
+    await this.assertEligible(userId, courseId);
+    return this.ensureEnrollment(userId, courseId, EnrollmentSource.FREE);
+  }
 
-        return enrollment;
+  async initializePayment(userId: string, email: string, courseId: string) {
+    const course = await this.courseModel.findOne({ _id: oid(courseId), isPublished: true }).exec();
+    if (!course) throw new NotFoundException('This course is not available.');
+    if (course.programmeOnly) throw new ForbiddenException('This course is only for students of its programme.');
+    if (!(course.price > 0)) throw new BadRequestException('This course is free. Enroll without paying.');
+
+    const access = await this.learnerAccess.check(userId, courseId);
+    if (access.allowed) throw new BadRequestException('You already have access to this course.');
+    await this.assertEligible(userId, courseId);
+
+    const frontendUrl = (this.configService.get<string>('frontendUrl') ?? 'http://localhost:3000').replace(/\/$/, '');
+    const checkout = await this.paystack.initialize({
+      email,
+      amountKobo: Math.round(course.price * 100),
+      callbackUrl: `${frontendUrl}/learn/${courseId}`,
+      metadata: { kind: 'course', userId, courseId },
+    });
+
+    await this.paymentsService.createPending(userId, courseId, checkout.reference, course.price);
+    return { authorization_url: checkout.authorizationUrl, reference: checkout.reference };
+  }
+
+  /** Called when Paystack redirects the learner back after buying a course. */
+  async verifyAndEnroll(userId: string, courseId: string, reference: string): Promise<EnrollmentDocument> {
+    const payment = await this.paymentsService.findByReference(reference);
+    if (payment && (payment.userId.toString() !== userId || String(payment.courseId) !== courseId)) {
+      throw new ForbiddenException('This payment belongs to a different purchase.');
+    }
+    if (payment?.status === PaymentStatus.SUCCESS) {
+      return this.ensureEnrollment(userId, courseId, EnrollmentSource.PURCHASE);
+    }
+    const transaction = await this.paystack.verify(reference);
+    return this.completeCoursePayment(transaction, { userId, courseId });
+  }
+
+  /** The single Paystack webhook, for course and programme payments. */
+  async handlePaystackWebhook(signature: string, req: RawBodyRequest<Request>) {
+    if (!req.rawBody) throw new BadRequestException('Missing request body');
+    if (!this.paystack.isValidSignature(req.rawBody, signature)) {
+      throw new BadRequestException('Invalid signature');
     }
 
-    async initializePayment(userId: string, email: string, courseId: string, callbackUrl: string) {
-        const course = await this.courseModel.findOne({ _id: new Types.ObjectId(courseId), isPublished: true }).exec();
-        if (!course) {
-            throw new NotFoundException(`Published course ${courseId} not found`);
-        }
+    const body = req.body as { event?: string; data?: PaystackTransaction };
+    if (body.event !== 'charge.success' || !body.data) return { status: 'ignored' };
 
-        if (course.price <= 0) {
-            throw new BadRequestException('Course is free, use regular enroll');
-        }
+    try {
+      const metadata = this.paystack.readMetadata(body.data.metadata);
+      if (metadata.kind === 'programme') await this.programmeCheckout.completeFromTransaction(body.data);
+      else await this.completeCoursePayment(body.data);
+    } catch (error) {
+      // Answer 200 anyway so Paystack doesn't retry a payment we deliberately rejected
+      this.logger.warn(`Webhook payment ${body.data.reference} was not applied: ${(error as Error).message}`);
+      return { status: 'rejected' };
+    }
+    return { status: 'success' };
+  }
 
-        const secretKey = this.configService.get<string>('paystack.secretKey');
-        if (!secretKey) {
-            throw new Error('Paystack secret key not configured');
-        }
+  // ---------------------------------------------------------------- Reading enrollments and progress
 
-        try {
-            const response = await axios.post(
-                'https://api.paystack.co/transaction/initialize',
-                {
-                    email,
-                    amount: course.price * 100, // convert NGN to kobo
-                    callback_url: callbackUrl,
-                    metadata: {
-                        userId,
-                        courseId,
-                    },
-                },
-                {
-                    headers: {
-                        Authorization: `Bearer ${secretKey}`,
-                        'Content-Type': 'application/json',
-                    },
-                }
-            );
+  async findMyEnrollments(userId: string): Promise<EnrollmentDocument[]> {
+    const enrollments = await this.enrollmentModel
+      .find({ userId: oid(userId) })
+      .populate('courseId')
+      .sort({ enrolledAt: -1 })
+      .exec();
+    return enrollments.filter((enrollment) => Boolean(enrollment.courseId));
+  }
 
-            if (!response.data.status) {
-                throw new BadRequestException('Failed to initialize payment');
-            }
+  /** The learner's enrollment in a course, if they may open it now. */
+  async findByCourse(userId: string, courseId: string): Promise<EnrollmentDocument> {
+    const access = await this.learnerAccess.check(userId, courseId);
+    if (!access.allowed || !access.enrollment) {
+      throw new NotFoundException(
+        access.reason === 'programme_inactive'
+          ? 'Your programme access is paused or has ended. Check your dashboard to continue.'
+          : "You're not enrolled in this course.",
+      );
+    }
+    return access.enrollment;
+  }
 
-            return {
-                authorization_url: response.data.data.authorization_url,
-                reference: response.data.data.reference,
-            };
-        } catch (error: any) {
-            throw new BadRequestException(`Payment initialization failed: ${error.response?.data?.message || error.message}`);
-        }
+  async markLessonComplete(userId: string, courseId: string, lessonId: string): Promise<EnrollmentDocument> {
+    const enrollment = await this.findByCourse(userId, courseId);
+
+    const lesson = await this.lessonModel.findOne({ _id: oid(lessonId), courseId: oid(courseId), isPublished: true }).exec();
+    if (!lesson) throw new NotFoundException('This lesson is not part of the course.');
+
+    if (lesson.assessmentId) {
+      const assessment = await this.assessmentModel.findById(lesson.assessmentId).exec();
+      if (assessment && assessment.isRequired && assessment.questions?.length > 0) {
+        const passedAttempt = await this.quizAttemptModel
+          .exists({ assessmentId: assessment._id, userId: oid(userId), passed: true })
+          .exec();
+        if (!passedAttempt) throw new BadRequestException('Pass the quiz before completing this lesson.');
+      }
     }
 
-    async verifyAndEnroll(userId: string, courseId: string, reference: string) {
-        const course = await this.courseModel.findOne({ _id: new Types.ObjectId(courseId), isPublished: true }).exec();
-        if (!course) {
-            throw new NotFoundException(`Published course ${courseId} not found`);
-        }
+    if (!enrollment.completedLessons.some((id) => id.toString() === lessonId)) {
+      enrollment.completedLessons.push(oid(lessonId));
+    }
+    await this.recalculateProgress(enrollment, courseId, userId);
+    await enrollment.save();
+    return enrollment;
+  }
 
-        const secretKey = this.configService.get<string>('paystack.secretKey');
-        if (!secretKey) throw new Error('Paystack secret key not configured');
+  // ---------------------------------------------------------------- Helpers
 
-        try {
-            const response = await axios.get(`https://api.paystack.co/transaction/verify/${reference}`, {
-                headers: { Authorization: `Bearer ${secretKey}` },
-            });
-            const data = response.data.data;
-            if (data.status !== 'success') {
-                throw new BadRequestException('Payment was not successful');
-            }
-            const amountPaid = data.amount / 100;
+  private async recalculateProgress(enrollment: EnrollmentDocument, courseId: string, userId: string): Promise<void> {
+    const published = await this.lessonModel.find({ courseId: oid(courseId), isPublished: true }).select('_id').lean().exec();
+    const publishedIds = new Set(published.map((lesson: { _id: Types.ObjectId }) => lesson._id.toString()));
+    const completedCount = enrollment.completedLessons.filter((id) => publishedIds.has(id.toString())).length;
+    const total = publishedIds.size;
 
-            // Record payment (idempotent)
-            await this.paymentsService.recordPayment(userId, courseId, reference, amountPaid);
-
-            // Check if this is the user's first payment and credit referral reward
-            await this.handleReferralReward(userId, amountPaid);
-
-            // Find or create enrollment
-            const existing = await this.enrollmentModel.findOne({
-                userId: new Types.ObjectId(userId) as any,
-                courseId: new Types.ObjectId(courseId) as any,
-            }).exec();
-
-            if (existing) return existing;
-
-            return this.enrollmentModel.create({
-                userId: new Types.ObjectId(userId) as any,
-                courseId: new Types.ObjectId(courseId) as any,
-                progressPercentage: 0,
-                completedLessons: [],
-            });
-        } catch (error: any) {
-            if (error instanceof BadRequestException || error instanceof NotFoundException) throw error;
-            throw new BadRequestException(`Payment verification failed: ${error.message}`);
-        }
+    if (enrollment.status === EnrollmentStatus.COMPLETED) {
+      enrollment.progressPercentage = 100;
+      return;
     }
 
-    async handlePaystackWebhook(signature: string, req: RawBodyRequest<Request>) {
-        const secretKey = this.configService.get<string>('paystack.secretKey');
-        if (!secretKey) {
-            throw new Error('Paystack secret key not configured');
-        }
+    enrollment.progressPercentage = total > 0 ? Math.round((completedCount / total) * 100) : 0;
+    if (total > 0 && completedCount >= total) {
+      enrollment.status = EnrollmentStatus.COMPLETED;
+      enrollment.progressPercentage = 100;
+      const course = await this.courseModel.findById(courseId).select('grantedSkills').lean().exec();
+      const grantedSkillIds = ((course?.grantedSkills ?? []) as Types.ObjectId[]).map((id) => id.toString());
+      await this.skillMasteryService.grantSkillsOnCourseCompletion(userId, courseId, grantedSkillIds);
+    }
+  }
 
-        // Verify signature
-        const hash = crypto.createHmac('sha512', secretKey).update(req.rawBody as Buffer).digest('hex');
-        if (hash !== signature) {
-            throw new BadRequestException('Invalid signature');
-        }
-
-        const body = req.body as any;
-        const event = body.event;
-
-        if (event === 'charge.success') {
-            const data = body.data;
-            const reference = data.reference;
-            const amountPaid = data.amount / 100; // convert kobo to NGN
-            const userId = data.metadata?.userId;
-            const courseId = data.metadata?.courseId;
-
-            if (!userId || !courseId) {
-                // If metadata is missing, we cannot enroll the user, just return
-                return { status: 'ignored', reason: 'Missing metadata' };
-            }
-
-            // Record the payment (idempotent)
-            await this.paymentsService.recordPayment(userId, courseId, reference, amountPaid);
-
-            // Credit referral reward if applicable
-            await this.handleReferralReward(userId, amountPaid);
-
-            // Check if enrollment exists
-            const existing = await this.enrollmentModel.findOne({
-                userId: new Types.ObjectId(userId) as any,
-                courseId: new Types.ObjectId(courseId) as any,
-            }).exec();
-
-            if (!existing) {
-                // Create enrollment
-                await this.enrollmentModel.create({
-                    userId: new Types.ObjectId(userId) as any,
-                    courseId: new Types.ObjectId(courseId) as any,
-                    progressPercentage: 0,
-                    completedLessons: [],
-                });
-            }
-        }
-
-        return { status: 'success' };
+  /** Checks a course payment and, only if everything matches, records it and enrolls the learner. */
+  private async completeCoursePayment(
+    transaction: PaystackTransaction,
+    expected?: { userId: string; courseId: string },
+  ): Promise<EnrollmentDocument> {
+    const metadata = this.paystack.readMetadata(transaction.metadata);
+    const userId: string | undefined = metadata.userId;
+    const courseId: string | undefined = metadata.courseId;
+    if (!userId || !courseId) throw new BadRequestException('This payment is missing its course details.');
+    if (expected && (expected.userId !== userId || expected.courseId !== courseId)) {
+      throw new ForbiddenException('This payment belongs to a different purchase.');
     }
 
-    async findMyEnrollments(userId: string): Promise<EnrollmentDocument[]> {
-        return this.enrollmentModel.find({ userId: new Types.ObjectId(userId) as any })
-            .populate('courseId')
-            .sort({ enrolledAt: -1 })
-            .exec();
+    const payment = await this.paymentsService.findByReference(transaction.reference);
+    if (payment && (payment.userId.toString() !== userId || String(payment.courseId) !== courseId)) {
+      throw new ForbiddenException('This payment belongs to a different purchase.');
+    }
+    if (transaction.status !== 'success') {
+      if (payment) await this.paymentsService.markFailed(transaction.reference);
+      throw new BadRequestException("The payment didn't go through.");
+    }
+    if (transaction.currency !== 'NGN') throw new BadRequestException('This payment was made in the wrong currency.');
+
+    let expectedKobo: number;
+    if (payment) {
+      expectedKobo = Math.round(payment.amount * 100);
+    } else {
+      const course = await this.courseModel.findById(courseId).exec();
+      if (!course) throw new NotFoundException('This course no longer exists.');
+      expectedKobo = Math.round(course.price * 100);
+    }
+    if (transaction.amount < expectedKobo) {
+      throw new BadRequestException('The amount paid is less than the course price.');
     }
 
-    async findByCourse(userId: string, courseId: string): Promise<EnrollmentDocument> {
-        const enrollment = await this.enrollmentModel.findOne({
-            userId: new Types.ObjectId(userId) as any,
-            courseId: new Types.ObjectId(courseId) as any,
-        }).exec();
+    const amountPaid = transaction.amount / 100;
+    const newlyCompleted = payment
+      ? await this.paymentsService.markSuccessful(transaction.reference, amountPaid)
+      : await this.paymentsService.recordSuccessful(userId, courseId, transaction.reference, amountPaid);
 
-        if (!enrollment) {
-            throw new NotFoundException(`Enrollment for course ${courseId} not found`);
-        }
-        return enrollment;
+    const enrollment = await this.ensureEnrollment(userId, courseId, EnrollmentSource.PURCHASE);
+    if (newlyCompleted) await this.handleReferralReward(userId, amountPaid);
+    return enrollment;
+  }
+
+  private findEnrollment(userId: string, courseId: string): Promise<EnrollmentDocument | null> {
+    return this.enrollmentModel.findOne({ userId: oid(userId), courseId: oid(courseId) }).exec();
+  }
+
+  /**
+   * Creates the enrollment if it doesn't exist. A course bought on its own after being opened
+   * through a programme becomes a purchase, so it stays available if programme access ends.
+   */
+  private async ensureEnrollment(userId: string, courseId: string, source: EnrollmentSource): Promise<EnrollmentDocument> {
+    const existing = await this.findEnrollment(userId, courseId);
+    if (existing) {
+      if (existing.source === EnrollmentSource.PROGRAMME && source !== EnrollmentSource.PROGRAMME) {
+        existing.source = source;
+        existing.programmeEnrollmentId = null;
+        await existing.save();
+      }
+      return existing;
     }
-
-    async markLessonComplete(userId: string, courseId: string, lessonId: string): Promise<EnrollmentDocument> {
-        const enrollment = await this.findByCourse(userId, courseId);
-
-        const lessonObjId = new Types.ObjectId(lessonId) as any;
-
-        // If already completed, just return
-        if (enrollment.completedLessons.includes(lessonObjId)) {
-            return enrollment;
-        }
-
-        // Add to completed lessons
-        enrollment.completedLessons.push(lessonObjId);
-
-        // Recalculate progress
-        const totalLessons = await this.lessonModel.countDocuments({ courseId: new Types.ObjectId(courseId) as any }).exec();
-
-        if (totalLessons > 0) {
-            enrollment.progressPercentage = Math.round((enrollment.completedLessons.length / totalLessons) * 100);
-        } else {
-            enrollment.progressPercentage = 100;
-        }
-
-        if (enrollment.progressPercentage >= 100) {
-            enrollment.status = EnrollmentStatus.COMPLETED;
-            enrollment.progressPercentage = 100;
-        }
-
-        await enrollment.save();
-        return enrollment;
+    try {
+      return await this.enrollmentModel.create({
+        userId: oid(userId),
+        courseId: oid(courseId),
+        progressPercentage: 0,
+        completedLessons: [],
+        source,
+      });
+    } catch (error) {
+      if ((error as { code?: number }).code === 11000) {
+        const created = await this.findEnrollment(userId, courseId);
+        if (created) return created;
+      }
+      throw error;
     }
+  }
 
-    /**
-     * If the user was referred and this is their first payment,
-     * credit the referrer with 10% of the purchase amount.
-     * Idempotent — won't double-credit.
-     */
-    private async handleReferralReward(userId: string, amountPaid: number): Promise<void> {
-        try {
-            // Only trigger on first payment
-            const allPayments = await this.paymentsService.getMyPayments(userId);
-            if (allPayments.length !== 1) return; // not the first payment
-
-            const user = await this.usersService.findById(userId);
-            if (!user?.referredBy) return; // not a referred user
-
-            const referrerId = user.referredBy.toString();
-
-            // Check if reward already exists (idempotency guard)
-            const alreadyRewarded = await this.rewardsService.referralRewardExists(referrerId, userId);
-            if (alreadyRewarded) return;
-
-            const rewardAmount = Math.round(amountPaid * 0.1 * 100) / 100; // 10%
-            await this.rewardsService.creditReferralReward(referrerId, userId, rewardAmount);
-        } catch (err) {
-            // Log but don't fail the payment flow
-            console.error('Referral reward error:', err);
-        }
+  private async assertEligible(userId: string, courseId: string): Promise<void> {
+    const eligibility = await this.eligibilityService.canEnroll(userId, courseId);
+    if (!eligibility.allowed) {
+      throw new ForbiddenException({
+        message: "You haven't mastered the skills this course needs yet.",
+        missingSkills: eligibility.missingSkills,
+      });
     }
+  }
+
+  /** Pays the referrer once, on the referred learner's first successful purchase. */
+  private async handleReferralReward(userId: string, amountPaid: number): Promise<void> {
+    try {
+      if ((await this.paymentsService.countSuccessful(userId)) !== 1) return;
+      const user = await this.usersService.findById(userId);
+      if (!user?.referredBy) return;
+
+      const percent = this.configService.get<number>('referralRewardPercent') ?? 10;
+      const reward = Math.round(amountPaid * percent) / 100;
+      if (reward <= 0) return;
+      await this.rewardsService.creditReferralReward(user.referredBy.toString(), userId, reward, percent);
+    } catch (error) {
+      if ((error as { code?: number }).code === 11000) return;
+      this.logger.error('Referral reward failed', (error as Error)?.stack);
+    }
+  }
 }

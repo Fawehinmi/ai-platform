@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Schema as MongooseSchema } from 'mongoose';
+import { HydratedDocument, Types, Schema as MongooseSchema } from 'mongoose';
 
 export type AssessmentDocument = HydratedDocument<Assessment>;
 
@@ -11,10 +11,10 @@ export enum AssessmentType {
 @Schema({ timestamps: true })
 export class Assessment {
     @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Lesson', required: true })
-    lessonId: MongooseSchema.Types.ObjectId;
+    lessonId: Types.ObjectId;
 
     @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Course', required: true })
-    courseId: MongooseSchema.Types.ObjectId;
+    courseId: Types.ObjectId;
 
     @Prop({
         type: String,
@@ -29,8 +29,8 @@ export class Assessment {
     @Prop({ trim: true })
     instructions?: string;
 
-    @Prop({ type: [MongooseSchema.Types.ObjectId], ref: 'PlacementQuestion', default: [] })
-    questions: MongooseSchema.Types.ObjectId[];
+    @Prop({ type: [{ type: MongooseSchema.Types.ObjectId, ref: 'PlacementQuestion' }], default: [] })
+    questions: Types.ObjectId[];
 
     @Prop({ default: 70 })
     passMark: number;

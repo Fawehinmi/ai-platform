@@ -1,115 +1,104 @@
-import { Type } from 'class-transformer';
-import {
-    IsArray,
-    IsBoolean,
-    IsEnum,
-    IsNotEmpty,
-    IsNumber,
-    IsOptional,
-    IsString,
-    Min,
-    ValidateIf,
-    ValidateNested,
-} from 'class-validator';
-import { ContentType } from './lesson.schema';
+import { applyDecorators } from '@nestjs/common';
+import { IsBoolean, IsEnum, IsInt, IsMongoId, IsNotEmpty, IsOptional, IsString, IsUrl, MaxLength, Min, ValidateIf } from 'class-validator';
+import { ReorderBodyDto, ReorderEntryDto } from '../common/common.dto';
+import { AttachmentKind, ContentType } from './lesson.schema';
 
-export class CreateLessonDto {
-    @IsString()
-    @IsNotEmpty()
-    title: string;
-
-    @IsEnum(ContentType)
-    contentType: ContentType;
-
-    @IsNumber()
-    @Min(1)
-    @IsOptional()
-    order?: number;
-
-    @IsNumber()
-    @Min(0)
-    @IsOptional()
-    estimatedDuration?: number;
-
-    @IsBoolean()
-    @IsOptional()
-    isFree?: boolean;
-
-    @IsString()
-    @IsOptional()
-    textContent?: string;
-
-    @IsString()
-    @IsOptional()
-    videoUrl?: string;
-
-    @IsNumber()
-    @Min(0)
-    @IsOptional()
-    videoDuration?: number;
-
-    @IsString()
-    @IsOptional()
-    fileUrl?: string;
+/** An optional web address. An empty string clears it. */
+function OptionalUrl() {
+  return applyDecorators(
+    IsOptional(),
+    ValidateIf((_object, value) => value !== ''),
+    IsUrl({ require_protocol: true, protocols: ['http', 'https'] }, { message: 'Enter a full web address starting with https://' }),
+  );
 }
 
-export class UpdateLessonDto {
-    @IsString()
-    @IsOptional()
-    title?: string;
+class LessonFieldsDto {
+  @IsOptional() @IsInt() @Min(1)
+  order?: number;
 
-    @IsEnum(ContentType)
-    @IsOptional()
-    contentType?: ContentType;
+  @IsOptional() @IsInt() @Min(1)
+  estimatedDuration?: number;
 
-    @IsString()
-    @IsOptional()
-    videoUrl?: string;
+  @IsOptional() @IsBoolean()
+  isFree?: boolean;
 
-    @IsNumber()
-    @Min(0)
-    @IsOptional()
-    videoDuration?: number;
+  @IsOptional() @IsString() @MaxLength(200000)
+  textContent?: string;
 
-    @IsString()
-    @IsOptional()
-    textContent?: string;
+  @OptionalUrl()
+  videoUrl?: string;
 
-    @IsString()
-    @IsOptional()
-    fileUrl?: string;
+  @IsOptional() @IsInt() @Min(0)
+  videoDuration?: number;
 
-    @IsBoolean()
-    @IsOptional()
-    isFree?: boolean;
+  @OptionalUrl()
+  embedUrl?: string;
 
-    @IsBoolean()
-    @IsOptional()
-    isPublished?: boolean;
+  @OptionalUrl()
+  fileUrl?: string;
 
-    @IsNumber()
-    @Min(1)
-    @IsOptional()
-    order?: number;
+  @IsOptional() @IsString() @MaxLength(200)
+  fileName?: string;
 
-    @IsNumber()
-    @Min(0)
-    @IsOptional()
-    estimatedDuration?: number;
+  @OptionalUrl()
+  externalUrl?: string;
+
+  @OptionalUrl()
+  starterUrl?: string;
+
+  @IsOptional() @IsString() @MaxLength(100000)
+  solutionContent?: string;
+
+  @OptionalUrl()
+  solutionUrl?: string;
 }
 
-export class ReorderItemDto {
-    @IsString()
-    id: string;
+export class CreateLessonDto extends LessonFieldsDto {
+  @IsString() @IsNotEmpty({ message: 'Give the lesson a title.' }) @MaxLength(200)
+  title: string;
 
-    @IsNumber()
-    @Min(1)
-    order: number;
+  @IsEnum(ContentType, { message: 'Choose a lesson type.' })
+  contentType: ContentType;
+
+  /** Ignored: the course comes from the module. Accepted so older clients still work. */
+  @IsOptional() @IsMongoId()
+  courseId?: string;
 }
 
-export class ReorderLessonsDto {
-    @IsArray()
-    @ValidateNested({ each: true })
-    @Type(() => ReorderItemDto)
-    items: ReorderItemDto[];
+export class UpdateLessonDto extends LessonFieldsDto {
+  @IsOptional() @IsString() @IsNotEmpty({ message: 'Give the lesson a title.' }) @MaxLength(200)
+  title?: string;
+
+  @IsOptional() @IsEnum(ContentType)
+  contentType?: ContentType;
+
+  @IsOptional() @IsBoolean()
+  isPublished?: boolean;
 }
+
+export class LessonAttachmentDto {
+  @IsString() @IsNotEmpty({ message: 'Give the file a name.' }) @MaxLength(200)
+  title: string;
+
+  @IsUrl({ require_protocol: true, protocols: ['http', 'https'] }, { message: 'Enter a full web address starting with https://' })
+  url: string;
+
+  @IsOptional() @IsEnum(AttachmentKind)
+  kind?: AttachmentKind;
+
+  @IsOptional() @IsInt() @Min(0)
+  sizeBytes?: number;
+
+  @IsOptional() @IsString() @MaxLength(20)
+  format?: string;
+}
+
+export class UpdateLessonAttachmentDto {
+  @IsOptional() @IsString() @IsNotEmpty({ message: 'Give the file a name.' }) @MaxLength(200)
+  title?: string;
+
+  @IsOptional() @IsEnum(AttachmentKind)
+  kind?: AttachmentKind;
+}
+
+export { ReorderEntryDto as ReorderItemDto, ReorderBodyDto as ReorderLessonsDto };

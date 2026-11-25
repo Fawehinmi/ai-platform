@@ -30,6 +30,7 @@ export class QuestionOptionDto {
 
 export class CreatePlacementQuestionDto {
     @IsMongoId()
+    @IsNotEmpty()
     levelId: string;
 
     @IsString()
@@ -108,6 +109,7 @@ export class UpdatePlacementQuestionDto {
 
 export class GenerateQuestionsDto {
     @IsMongoId()
+    @IsNotEmpty()
     levelId: string;
 
     @IsNumber()

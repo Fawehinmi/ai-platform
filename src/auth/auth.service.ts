@@ -1,152 +1,222 @@
-import { Injectable, UnauthorizedException, BadRequestException, ConflictException } from '@nestjs/common';
-import { UsersService } from '../users/users.service';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { randomInt } from 'crypto';
-import { MailService } from 'src/mailer/mail.service';
-import { JwtService } from '@nestjs/jwt';
-import { SignInDto, SignUpDto, VerifyOtpDto, ProviderAuthDto } from './auth.dto';
-import { UserDocument } from 'src/users/users.schema';
+import { MailService } from '../mailer/mail.service';
+import { normalizeRoles, primaryRole } from '../users/roles';
+import { UserDocument } from '../users/users.schema';
+import { UsersService } from '../users/users.service';
+import { ProviderAuthDto, SignInDto, SignUpDto, VerifyOtpDto } from './auth.dto';
+
+const OTP_TTL_MS = 10 * 60 * 1000;
+const MAX_OTP_ATTEMPTS = 5;
+/** Accounts made by the seed script sign in with this code. Never outside development. */
+const TEST_CODE = process.env.TEST_SIGNIN_CODE || '123456';
+const TEST_ACCOUNT = /@aibbi\.test$/;
+
+interface OtpRecord {
+  otpHash?: string;
+  otpExpiresAt?: Date;
+  otpAttempts?: number;
+  save(): Promise<unknown>;
+}
 
 @Injectable()
 export class AuthService {
-    constructor(
-        private readonly usersService: UsersService,
-        private readonly mailService: MailService,
-        private jwtService: JwtService
-    ) { }
+  private readonly logger = new Logger(AuthService.name);
 
-    async signUp(signUpDto: SignUpDto): Promise<{ message: string }> {
-        const { email, firstName, lastName, referralCode } = signUpDto;
-        const existingUser = await this.usersService.findOne(email);
-        if (existingUser) {
-            throw new ConflictException('Email is already registered');
-        }
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly mailService: MailService,
+    private readonly jwtService: JwtService,
+  ) {}
 
-        const otp = randomInt(100000, 1000000).toString();
-        console.log(otp, "sign up otp");
-        const otpHash = await bcrypt.hash(otp, 10);
-        const otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
-
-        await this.usersService.createOrUpdateUnverified(
-            email,
-            firstName,
-            lastName,
-            otpHash,
-            otpExpiresAt,
-            referralCode,
-        );
-
-        // await this.mailService.sendOtp(email, otp);
-        return { message: 'OTP sent to your email' };
+  async signUp(dto: SignUpDto): Promise<{ message: string }> {
+    const { email, firstName, lastName, referralCode } = dto;
+    const existingUser = await this.usersService.findOne(email);
+    if (existingUser) {
+      throw new ConflictException('An account already uses this email. Sign in instead.');
     }
 
-    async signIn(signInDto: SignInDto): Promise<{ message: string }> {
-        const { email } = signInDto;
-        const user = await this.usersService.findOne(email);
-        if (!user) {
-            throw new BadRequestException('User not found. Please sign up first.');
-        }
+    const otp = this.generateOtp(email);
+    await this.usersService.createOrUpdateUnverified(
+      email,
+      firstName.trim(),
+      lastName?.trim() ?? '',
+      await bcrypt.hash(otp, 10),
+      new Date(Date.now() + OTP_TTL_MS),
+      referralCode?.trim().toUpperCase() || undefined,
+    );
 
-        const otp = randomInt(100000, 1000000).toString();
-        console.log(otp, "sign in otp");
-        user.otpHash = await bcrypt.hash(otp, 10);
-        user.otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
-        await user.save();
+    await this.sendCode(email, otp);
+    return { message: 'We sent a code to your email.' };
+  }
 
-        // await this.mailService.sendOtp(email, otp);
-        return { message: 'OTP sent to your email' };
+  async signIn(dto: SignInDto): Promise<{ message: string }> {
+    const user = await this.usersService.findOne(dto.email);
+    if (!user) {
+      throw new BadRequestException('No account uses this email. Create an account first.');
+    }
+    if (user.isActive === false) {
+      throw new ForbiddenException('This account has been deactivated. Contact support for help.');
     }
 
-    async verifyOtp(VerifyOtpDto: VerifyOtpDto): Promise<any> {
-        const { email, otp } = VerifyOtpDto;
+    const otp = this.generateOtp(dto.email);
+    user.otpHash = await bcrypt.hash(otp, 10);
+    user.otpExpiresAt = new Date(Date.now() + OTP_TTL_MS);
+    user.otpAttempts = 0;
+    user.lastOtpSentAt = new Date();
+    await user.save();
 
-        const unverifiedUser = await this.usersService.findUnverified(email);
-        if (unverifiedUser) {
-            await this.verifyOtpHelper(unverifiedUser.otpHash, unverifiedUser.otpExpiresAt, otp);
+    await this.sendCode(dto.email, otp);
+    return { message: 'We sent a sign-in code to your email.' };
+  }
 
-            // Resolve referrer if a referral code was stored
-            let referredById: string | undefined;
-            if (unverifiedUser.referralCode) {
-                const referrer = await this.usersService.findByReferralCode(unverifiedUser.referralCode);
-                if (referrer) {
-                    referredById = (referrer._id as any).toString();
-                }
-            }
+  async verifyOtp(dto: VerifyOtpDto): Promise<{ access_token: string; newUser: boolean }> {
+    const { email, otp } = dto;
 
-            const user = await this.usersService.create(
-                unverifiedUser.email,
-                unverifiedUser.firstName,
-                unverifiedUser.lastName,
-                referredById,
-            );
-            user.isVerified = true;
-            await user.save();
+    const unverifiedUser = await this.usersService.findUnverified(email);
+    if (unverifiedUser) {
+      await this.checkOtp(unverifiedUser, otp);
 
-            await this.usersService.deleteUnverified(email);
-            await this.usersService.recordDailyStreak((user._id as any).toString());
+      let referredById: string | undefined;
+      if (unverifiedUser.referralCode) {
+        const referrer = await this.usersService.findByReferralCode(unverifiedUser.referralCode);
+        if (referrer) referredById = referrer._id.toString();
+      }
 
-            return this.issueToken(user, true);
-        }
-        const user = await this.usersService.findOne(email);
-        if (user) {
-            await this.verifyOtpHelper(user.otpHash, user.otpExpiresAt, otp);
+      const user = await this.usersService.create(unverifiedUser.email, unverifiedUser.firstName, unverifiedUser.lastName, referredById);
+      user.isVerified = true;
+      await user.save();
 
-            user.isVerified = true;
-            user.otpHash = undefined;
-            user.otpExpiresAt = undefined;
-            await user.save();
-
-            await this.usersService.recordDailyStreak((user._id as any).toString());
-
-            return this.issueToken(user, false);
-        }
-        throw new UnauthorizedException('Invalid or expired OTP');
+      await this.usersService.deleteUnverified(email);
+      await this.usersService.recordDailyStreak(user._id.toString());
+      return this.issueToken(user, true);
     }
 
-    async providerAuth(providerAuthDto: ProviderAuthDto): Promise<any> {
-        const { email, firstName, lastName } = providerAuthDto;
+    const user = await this.usersService.findOne(email);
+    if (user) {
+      if (user.isActive === false) {
+        throw new ForbiddenException('This account has been deactivated. Contact support for help.');
+      }
+      await this.checkOtp(user, otp);
 
-        const user = await this.usersService.findOne(email);
-        if (user) {
-            await this.usersService.recordDailyStreak((user._id as any).toString());
-            return this.issueToken(user, false);
-        }
+      user.isVerified = true;
+      user.otpHash = undefined;
+      user.otpExpiresAt = undefined;
+      user.otpAttempts = 0;
+      await user.save();
 
-        const newUser = await this.usersService.create(email, firstName, lastName);
-        newUser.isVerified = true;
-        await newUser.save();
-
-        await this.usersService.recordDailyStreak((newUser._id as any).toString());
-
-        return this.issueToken(newUser, true);
+      await this.usersService.recordDailyStreak(user._id.toString());
+      return this.issueToken(user, false);
     }
 
-    private async issueToken(
-        user: UserDocument,
-        newUser: boolean,
-    ): Promise<{ access_token: string; newUser: boolean }> {
-        const payload = {
-            sub: user._id,
-            email: user.email,
-            role: user.role,
-            onboardingCompleted: user.onboardingCompleted,
-        };
-        return {
-            access_token: await this.jwtService.signAsync(payload),
-            newUser,
-        };
+    throw new UnauthorizedException('Request a new code to sign in.');
+  }
+
+  async providerAuth(dto: ProviderAuthDto): Promise<{ access_token: string; newUser: boolean }> {
+    const { email, firstName, lastName } = dto;
+
+    const user = await this.usersService.findOne(email);
+    if (user) {
+      if (user.isActive === false) {
+        throw new ForbiddenException('This account has been deactivated. Contact support for help.');
+      }
+      if (!user.firstName && firstName) user.firstName = firstName;
+      if (!user.lastName && lastName) user.lastName = lastName;
+      user.isVerified = true;
+      await user.save();
+
+      await this.usersService.recordDailyStreak(user._id.toString());
+      return this.issueToken(user, false);
     }
 
-    private async verifyOtpHelper(otpHash?: string, otpExpiresAt?: Date, otp?: string): Promise<void> {
-        if (!otpHash || !otpExpiresAt) {
-            throw new UnauthorizedException('Invalid or expired OTP');
-        }
-        if (otpExpiresAt < new Date()) {
-            throw new UnauthorizedException('OTP has expired');
-        }
-        const isMatch = await bcrypt.compare(otp, otpHash);
-        if (!isMatch) {
-            throw new UnauthorizedException('Invalid OTP');
-        }
+    const newUser = await this.usersService.create(email, firstName, lastName);
+    newUser.isVerified = true;
+    await newUser.save();
+
+    await this.usersService.recordDailyStreak(newUser._id.toString());
+    return this.issueToken(newUser, true);
+  }
+
+  private isDevelopment(): boolean {
+    return process.env.NODE_ENV !== 'production';
+  }
+
+  /** Seed accounts on the reserved aibbi.test domain, outside production only */
+  private isTestAccount(email: string): boolean {
+    return this.isDevelopment() && TEST_ACCOUNT.test(email.trim().toLowerCase());
+  }
+
+  private generateOtp(email: string): string {
+    if (this.isTestAccount(email)) return TEST_CODE;
+    return randomInt(100000, 1000000).toString();
+  }
+
+  private async sendCode(email: string, otp: string): Promise<void> {
+    if (this.isTestAccount(email)) {
+      this.logger.log(`Test account ${email}: sign in with code ${TEST_CODE}`);
+      return;
     }
+    if (this.isDevelopment() && process.env.LOG_SIGNIN_CODES === 'true') {
+      this.logger.warn(`Sign-in code for ${email}: ${otp} (shown because LOG_SIGNIN_CODES=true, never in production)`);
+    }
+    try {
+      await this.mailService.sendOtp(email, otp);
+    } catch (error) {
+      if (this.isDevelopment()) {
+        this.logger.warn(`Email isn't working, so here is the sign-in code for ${email}: ${otp} (shown only outside production)`);
+        return;
+      }
+      this.logger.error(`Could not send a code to ${email}`, (error as Error)?.stack);
+      throw new ServiceUnavailableException("We couldn't send the email. Try again in a minute.");
+    }
+  }
+
+  private async checkOtp(record: OtpRecord, otp: string): Promise<void> {
+    if (!record.otpHash || !record.otpExpiresAt) {
+      throw new UnauthorizedException('Request a new code to sign in.');
+    }
+    if (record.otpExpiresAt < new Date()) {
+      throw new UnauthorizedException('This code has expired. Request a new one.');
+    }
+    if ((record.otpAttempts ?? 0) >= MAX_OTP_ATTEMPTS) {
+      throw new UnauthorizedException('Too many wrong attempts. Request a new code.');
+    }
+
+    const isMatch = await bcrypt.compare(otp, record.otpHash);
+    if (!isMatch) {
+      record.otpAttempts = (record.otpAttempts ?? 0) + 1;
+      await record.save();
+      const left = MAX_OTP_ATTEMPTS - record.otpAttempts;
+      throw new UnauthorizedException(
+        left > 0 ? `That code is wrong. ${left} attempt${left === 1 ? '' : 's'} left.` : 'Too many wrong attempts. Request a new code.',
+      );
+    }
+  }
+
+  private async issueToken(user: UserDocument, newUser: boolean): Promise<{ access_token: string; newUser: boolean }> {
+    const roles = normalizeRoles(user.roles, user.role);
+    const payload = {
+      sub: user._id.toString(),
+      email: user.email,
+      role: primaryRole(roles),
+      roles,
+      onboardingCompleted: user.onboardingCompleted,
+      firstName: user.firstName ?? '',
+      lastName: user.lastName ?? '',
+    };
+    return {
+      access_token: await this.jwtService.signAsync(payload),
+      newUser,
+    };
+  }
 }
