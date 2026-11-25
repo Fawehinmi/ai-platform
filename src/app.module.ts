@@ -34,6 +34,7 @@ import { ActivitiesModule } from './activities/activities.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { AnnouncementsModule } from './announcements/announcements.module';
 import { DiscussionsModule } from './discussions/discussions.module';
+import { WebsiteModule } from './website/website.module';
 import { SkillMasteryModule } from './skill-mastery/skill-mastery.module';
 import { SkillsModule } from './skills/skills.module';
 import { UsersModule } from './users/users.module';
@@ -93,6 +94,7 @@ import { UsersModule } from './users/users.module';
     NotificationsModule,
     AnnouncementsModule,
     DiscussionsModule,
+    WebsiteModule,
   ],
   controllers: [AppController],
   providers: [AppService],
