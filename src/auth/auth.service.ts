@@ -11,6 +11,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { randomInt } from 'crypto';
 import { MailService } from '../mailer/mail.service';
+import { normalizeRoles, primaryRole } from '../users/roles';
 import { UserDocument } from '../users/users.schema';
 import { UsersService } from '../users/users.service';
 import { ProviderAuthDto, SignInDto, SignUpDto, VerifyOtpDto } from './auth.dto';
@@ -79,7 +80,6 @@ export class AuthService {
   async verifyOtp(dto: VerifyOtpDto): Promise<{ access_token: string; newUser: boolean }> {
     const { email, otp } = dto;
 
-    // New account finishing sign-up
     const unverifiedUser = await this.usersService.findUnverified(email);
     if (unverifiedUser) {
       await this.checkOtp(unverifiedUser, otp);
@@ -90,12 +90,7 @@ export class AuthService {
         if (referrer) referredById = referrer._id.toString();
       }
 
-      const user = await this.usersService.create(
-        unverifiedUser.email,
-        unverifiedUser.firstName,
-        unverifiedUser.lastName,
-        referredById,
-      );
+      const user = await this.usersService.create(unverifiedUser.email, unverifiedUser.firstName, unverifiedUser.lastName, referredById);
       user.isVerified = true;
       await user.save();
 
@@ -104,7 +99,6 @@ export class AuthService {
       return this.issueToken(user, true);
     }
 
-    // Existing account signing in
     const user = await this.usersService.findOne(email);
     if (user) {
       if (user.isActive === false) {
@@ -133,7 +127,6 @@ export class AuthService {
       if (user.isActive === false) {
         throw new ForbiddenException('This account has been deactivated. Contact support for help.');
       }
-      // Fill in a missing name from the Google or GitHub profile
       if (!user.firstName && firstName) user.firstName = firstName;
       if (!user.lastName && lastName) user.lastName = lastName;
       user.isVerified = true;
@@ -164,7 +157,6 @@ export class AuthService {
     }
   }
 
-  /** Checks a code and counts wrong attempts. Locks the code after 5 wrong tries. */
   private async checkOtp(record: OtpRecord, otp: string): Promise<void> {
     if (!record.otpHash || !record.otpExpiresAt) {
       throw new UnauthorizedException('Request a new code to sign in.');
@@ -188,10 +180,12 @@ export class AuthService {
   }
 
   private async issueToken(user: UserDocument, newUser: boolean): Promise<{ access_token: string; newUser: boolean }> {
+    const roles = normalizeRoles(user.roles, user.role);
     const payload = {
       sub: user._id.toString(),
       email: user.email,
-      role: user.role,
+      role: primaryRole(roles),
+      roles,
       onboardingCompleted: user.onboardingCompleted,
       firstName: user.firstName ?? '',
       lastName: user.lastName ?? '',

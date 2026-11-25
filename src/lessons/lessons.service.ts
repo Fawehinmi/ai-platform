@@ -5,13 +5,15 @@ import { v2 as cloudinary } from 'cloudinary';
 import { Model, Types } from 'mongoose';
 import { Assessment } from '../assessments/assessment.schema';
 import { QuizAttempt } from '../assessments/quiz-attempt.schema';
+import { ReorderEntryDto } from '../common/common.dto';
 import { Enrollment } from '../enrollments/enrollment.schema';
 import { PlacementQuestion } from '../placement-questions/placement-question.schema';
+import { hasAnyRole, UserRole } from '../users/roles';
 import { Lesson, LessonDocument } from './lesson.schema';
-import { CreateLessonDto, ReorderItemDto, UpdateLessonDto } from './lessons.dto';
+import { CreateLessonDto, UpdateLessonDto } from './lessons.dto';
 
 const oid = (id: string) => new Types.ObjectId(id);
-const STAFF_ROLES = ['ADMIN', 'INSTRUCTOR'];
+const STAFF_ROLES = [UserRole.ADMIN, UserRole.COORDINATOR, UserRole.INSTRUCTOR];
 const CONTENT_FIELDS = ['videoUrl', 'textContent', 'fileUrl'];
 
 @Injectable()
@@ -31,7 +33,7 @@ export class LessonsService {
     });
   }
 
-  // ---------------------------------------------------------------- Admin
+  // ---------------------------------------------------------------- Staff (access is checked in the controller)
 
   async findBySection(sectionId: string): Promise<LessonDocument[]> {
     return this.lessonModel.find({ sectionId: oid(sectionId) }).sort({ order: 1 }).exec();
@@ -84,7 +86,7 @@ export class LessonsService {
     await this.lessonModel.findByIdAndDelete(id).exec();
   }
 
-  async reorder(sectionId: string, items: ReorderItemDto[]): Promise<void> {
+  async reorder(sectionId: string, items: ReorderEntryDto[]): Promise<void> {
     await this.lessonModel.bulkWrite(
       items.map(({ id, order }) => ({
         updateOne: { filter: { _id: oid(id), sectionId: oid(sectionId) } as any, update: { $set: { order } } },
@@ -116,20 +118,20 @@ export class LessonsService {
   // ---------------------------------------------------------------- Learners
 
   /**
-   * Published lessons of a section. Content (video, text, file) is only included for
+   * Published lessons of a module. Content (video, text, file) is only included for
    * enrolled learners, free preview lessons, and staff.
    */
-  async findPublishedForLearner(sectionId: string, userId: string, role?: string) {
+  async findPublishedForLearner(sectionId: string, userId: string, roles?: readonly string[]) {
     const lessons = await this.lessonModel.find({ sectionId: oid(sectionId), isPublished: true }).sort({ order: 1 }).lean().exec();
     if (lessons.length === 0) return [];
 
-    const canSeeAll = await this.canSeeContent(userId, role, lessons[0].courseId.toString());
+    const canSeeAll = hasAnyRole(roles, STAFF_ROLES) || (await this.isEnrolled(userId, lessons[0].courseId.toString()));
     return lessons.map((lesson) => (canSeeAll || lesson.isFree ? lesson : this.hideContent(lesson)));
   }
 
-  async findOneForLearner(lessonId: string, userId: string, role?: string) {
+  async findOneForLearner(lessonId: string, userId: string, roles?: readonly string[]) {
     const lesson = await this.lessonModel.findById(lessonId).lean().exec();
-    const staff = Boolean(role && STAFF_ROLES.includes(role));
+    const staff = hasAnyRole(roles, STAFF_ROLES);
     if (!lesson || (!lesson.isPublished && !staff)) {
       throw new NotFoundException('This lesson is not available.');
     }
@@ -139,18 +141,15 @@ export class LessonsService {
     return this.hideContent(lesson);
   }
 
-  private async canSeeContent(userId: string, role: string | undefined, courseId: string): Promise<boolean> {
-    if (role && STAFF_ROLES.includes(role)) return true;
-    return this.isEnrolled(userId, courseId);
-  }
-
   private async isEnrolled(userId: string, courseId: string): Promise<boolean> {
     return Boolean(await this.enrollmentModel.exists({ userId: oid(userId), courseId: oid(courseId) }));
   }
 
-  private hideContent<T extends object>(lesson: T): T & { contentLocked: true } {
-    const copy = { ...lesson } as Record<string, unknown>;
+  /** Removes the lesson content and marks it as locked. */
+  private hideContent(lesson: object): Record<string, unknown> {
+    const copy: Record<string, unknown> = { ...(lesson as Record<string, unknown>) };
     for (const field of CONTENT_FIELDS) delete copy[field];
-    return { ...(copy as T), contentLocked: true };
+    copy.contentLocked = true;
+    return copy;
   }
 }

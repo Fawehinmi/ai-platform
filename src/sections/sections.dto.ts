@@ -1,65 +1,35 @@
-import { Type } from 'class-transformer';
-import {
-    IsArray,
-    IsBoolean,
-    IsNotEmpty,
-    IsNumber,
-    IsOptional,
-    IsString,
-    Min,
-    ValidateNested,
-} from 'class-validator';
+import { IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { ReorderBodyDto, ReorderEntryDto } from '../common/common.dto';
 
 export class CreateSectionDto {
-    @IsString()
-    @IsNotEmpty()
-    title: string;
+  @IsString() @IsNotEmpty({ message: 'Give the module a title.' }) @MaxLength(150)
+  title: string;
 
-    @IsString()
-    @IsOptional()
-    description?: string;
+  @IsOptional() @IsString() @MaxLength(2000)
+  description?: string;
 
-    @IsNumber()
-    @Min(1)
-    @IsOptional()
-    order?: number;
+  @IsOptional() @IsInt() @Min(1)
+  order?: number;
 
-    @IsBoolean()
-    @IsOptional()
-    isPublished?: boolean;
+  @IsOptional() @IsInt() @Min(1)
+  weekNumber?: number | null;
 }
 
 export class UpdateSectionDto {
-    @IsString()
-    @IsOptional()
-    title?: string;
+  @IsOptional() @IsString() @IsNotEmpty({ message: 'Give the module a title.' }) @MaxLength(150)
+  title?: string;
 
-    @IsString()
-    @IsOptional()
-    description?: string;
+  @IsOptional() @IsString() @MaxLength(2000)
+  description?: string;
 
-    @IsNumber()
-    @Min(1)
-    @IsOptional()
-    order?: number;
+  @IsOptional() @IsInt() @Min(1)
+  order?: number;
 
-    @IsBoolean()
-    @IsOptional()
-    isPublished?: boolean;
+  @IsOptional() @IsInt() @Min(1)
+  weekNumber?: number | null;
+
+  @IsOptional() @IsBoolean()
+  isPublished?: boolean;
 }
 
-export class ReorderItemDto {
-    @IsString()
-    id: string;
-
-    @IsNumber()
-    @Min(1)
-    order: number;
-}
-
-export class ReorderSectionsDto {
-    @IsArray()
-    @ValidateNested({ each: true })
-    @Type(() => ReorderItemDto)
-    items: ReorderItemDto[];
-}
+export { ReorderEntryDto as ReorderItemDto, ReorderBodyDto as ReorderSectionsDto };

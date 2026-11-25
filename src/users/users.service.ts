@@ -1,8 +1,9 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import { normalizeRoles, primaryRole, UserRole } from './roles';
 import { UnverifiedUser, UnverifiedUserDocument } from './unverified-user.schema';
-import { User, UserDocument, UserRole } from './users.schema';
+import { User, UserDocument } from './users.schema';
 
 @Injectable()
 export class UsersService implements OnApplicationBootstrap {
@@ -13,27 +14,59 @@ export class UsersService implements OnApplicationBootstrap {
     @InjectModel(UnverifiedUser.name) private readonly unverifiedUserModel: Model<UnverifiedUserDocument>,
   ) {}
 
-  /** Creates the first admin from DEFAULT_ADMIN_EMAIL if there is no admin yet. */
   async onApplicationBootstrap() {
-    const adminExists = await this.userModel.exists({ role: UserRole.ADMIN });
-    if (adminExists) return;
+    await this.migrateRoles();
+    await this.ensureSuperAdmin();
+  }
 
-    const adminEmail = process.env.DEFAULT_ADMIN_EMAIL?.trim();
-    if (!adminEmail) {
-      this.logger.warn('No admin account exists and DEFAULT_ADMIN_EMAIL is not set, so none was created.');
+  /** Accounts from before multiple roles get a roles list from their old single role. */
+  private async migrateRoles(): Promise<void> {
+    const legacy = await this.userModel
+      .find({ $or: [{ roles: { $exists: false } }, { roles: { $size: 0 } }] } as any)
+      .select('_id role')
+      .lean()
+      .exec();
+    if (legacy.length === 0) return;
+
+    await this.userModel.bulkWrite(
+      legacy.map((user: any) => {
+        const roles = normalizeRoles(null, user.role);
+        return { updateOne: { filter: { _id: user._id }, update: { $set: { roles, role: primaryRole(roles) } } } };
+      }) as any,
+    );
+    this.logger.log(`Added the roles list to ${legacy.length} existing account(s).`);
+  }
+
+  /** Makes DEFAULT_ADMIN_EMAIL the super admin if there isn't one yet. */
+  private async ensureSuperAdmin(): Promise<void> {
+    const exists = await this.userModel.exists({ roles: UserRole.SUPER_ADMIN } as any);
+    if (exists) return;
+
+    const email = process.env.DEFAULT_ADMIN_EMAIL?.trim();
+    if (!email) {
+      this.logger.warn('There is no super admin and DEFAULT_ADMIN_EMAIL is not set, so none was created.');
       return;
     }
 
-    const admin = new this.userModel({
-      email: adminEmail,
+    const existing = await this.userModel.findOne({ email }).exec();
+    if (existing) {
+      existing.roles = normalizeRoles([...normalizeRoles(existing.roles, existing.role), UserRole.SUPER_ADMIN, UserRole.ADMIN]);
+      existing.isActive = true;
+      existing.isVerified = true;
+      await existing.save();
+      this.logger.log(`${email} is now the super admin.`);
+      return;
+    }
+
+    await this.userModel.create({
+      email,
       firstName: 'Super',
       lastName: 'Admin',
-      role: UserRole.ADMIN,
+      roles: [UserRole.SUPER_ADMIN, UserRole.ADMIN],
       isVerified: true,
       isActive: true,
     });
-    await admin.save();
-    this.logger.log(`Created the first admin account: ${adminEmail}`);
+    this.logger.log(`Created the super admin account: ${email}`);
   }
 
   async findOne(email: string): Promise<UserDocument | null> {

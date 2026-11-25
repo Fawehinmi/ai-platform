@@ -1,4 +1,5 @@
 import { Controller, Get, HttpCode, HttpStatus, Param, Query, Req, UseGuards } from '@nestjs/common';
+import type { AuthRequest } from '../auth/auth-user';
 import { AuthGuard } from '../auth/auth.guard';
 import { CoursesService } from './courses.service';
 
@@ -15,7 +16,7 @@ export class StudentCoursesController {
 
   @Get(':courseId')
   @HttpCode(HttpStatus.OK)
-  findOne(@Req() req: any, @Param('courseId') courseId: string) {
-    return this.coursesService.findForLearner(courseId, req.user.sub, req.user.role);
+  findOne(@Req() req: AuthRequest, @Param('courseId') courseId: string) {
+    return this.coursesService.findForLearner(courseId, req.user.sub, req.user.roles);
   }
 }

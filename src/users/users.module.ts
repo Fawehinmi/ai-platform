@@ -1,10 +1,18 @@
-import { Module } from '@nestjs/common';
+import { Global, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
-import { UsersService } from './users.service';
+import { MailService } from '../mailer/mail.service';
+import { AccountAccessService } from './account-access.service';
+import { AdminUsersController } from './admin-users.controller';
+import { UnverifiedUser, UnverifiedUserSchema } from './unverified-user.schema';
+import { UserManagementService } from './user-management.service';
 import { UsersController } from './users.controller';
 import { User, UserSchema } from './users.schema';
-import { UnverifiedUser, UnverifiedUserSchema } from './unverified-user.schema';
+import { UsersService } from './users.service';
 
+/**
+ * Global, because AuthGuard (used by every module) needs AccountAccessService.
+ */
+@Global()
 @Module({
   imports: [
     MongooseModule.forFeature([
@@ -12,8 +20,8 @@ import { UnverifiedUser, UnverifiedUserSchema } from './unverified-user.schema';
       { name: UnverifiedUser.name, schema: UnverifiedUserSchema },
     ]),
   ],
-  providers: [UsersService],
-  controllers: [UsersController],
-  exports: [UsersService],
+  providers: [UsersService, AccountAccessService, UserManagementService, MailService],
+  controllers: [UsersController, AdminUsersController],
+  exports: [UsersService, AccountAccessService],
 })
-export class UsersModule { }
+export class UsersModule {}

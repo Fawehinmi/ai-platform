@@ -4,12 +4,13 @@ import { Model, Types } from 'mongoose';
 import { Enrollment } from '../enrollments/enrollment.schema';
 import { Lesson } from '../lessons/lesson.schema';
 import { PlacementQuestion, PlacementQuestionDocument, QuestionType } from '../placement-questions/placement-question.schema';
+import { hasAnyRole, UserRole } from '../users/roles';
 import { Assessment, AssessmentDocument } from './assessment.schema';
 import { CreateAssessmentDto, CreateQuizQuestionDto, UpdateAssessmentDto } from './assessments.dto';
 import { QuizAttempt, QuizAttemptDocument } from './quiz-attempt.schema';
 
 const oid = (id: string) => new Types.ObjectId(id);
-const STAFF_ROLES = ['ADMIN', 'INSTRUCTOR'];
+const STAFF_ROLES = [UserRole.ADMIN, UserRole.COORDINATOR, UserRole.INSTRUCTOR];
 
 @Injectable()
 export class AssessmentsService {
@@ -21,7 +22,7 @@ export class AssessmentsService {
     @InjectModel(Enrollment.name) private readonly enrollmentModel: Model<any>,
   ) {}
 
-  // ---------------------------------------------------------------- Admin
+  // ---------------------------------------------------------------- Staff (access is checked in the controller)
 
   async create(lessonId: string, courseId: string, dto: CreateAssessmentDto): Promise<AssessmentDocument> {
     const existing = await this.assessmentModel.exists({ lessonId: oid(lessonId) as any });
@@ -133,7 +134,7 @@ export class AssessmentsService {
     if (!assessment) throw new NotFoundException('This quiz does not exist.');
 
     if (assessment.isRequired && assessment.questions.length <= 1) {
-      throw new BadRequestException("A required quiz needs at least one question. Make the quiz optional first, or add another question.");
+      throw new BadRequestException('A required quiz needs at least one question. Make the quiz optional first, or add another question.');
     }
 
     await this.questionModel.deleteOne({ _id: oid(questionId), assessmentId: assessment._id } as any).exec();
@@ -147,16 +148,16 @@ export class AssessmentsService {
   // ---------------------------------------------------------------- Learners
 
   /** Only enrolled learners and staff can open or submit a course's quizzes. */
-  private async assertCanTake(assessment: AssessmentDocument, userId: string, role?: string): Promise<void> {
-    if (role && STAFF_ROLES.includes(role)) return;
+  private async assertCanTake(assessment: AssessmentDocument, userId: string, roles?: readonly string[]): Promise<void> {
+    if (hasAnyRole(roles, STAFF_ROLES)) return;
     const enrolled = await this.enrollmentModel.exists({ userId: oid(userId), courseId: assessment.courseId });
     if (!enrolled) throw new ForbiddenException('Enroll in this course to take its quizzes.');
   }
 
-  async getStudentQuiz(assessmentId: string, userId: string, role?: string) {
+  async getStudentQuiz(assessmentId: string, userId: string, roles?: readonly string[]) {
     const assessment = await this.assessmentModel.findById(assessmentId).populate('questions').exec();
     if (!assessment) throw new NotFoundException('This quiz does not exist.');
-    await this.assertCanTake(assessment, userId, role);
+    await this.assertCanTake(assessment, userId, roles);
 
     // Never send correct answers or explanations before submission
     const questions = (assessment.questions as any[]).map((question) => ({
@@ -178,10 +179,15 @@ export class AssessmentsService {
     };
   }
 
-  async submitQuiz(assessmentId: string, userId: string, submittedAnswers: { questionId: string; answer: string }[], role?: string) {
+  async submitQuiz(
+    assessmentId: string,
+    userId: string,
+    submittedAnswers: { questionId: string; answer: string }[],
+    roles?: readonly string[],
+  ) {
     const assessment = await this.assessmentModel.findById(assessmentId).populate('questions').exec();
     if (!assessment) throw new NotFoundException('This quiz does not exist.');
-    await this.assertCanTake(assessment, userId, role);
+    await this.assertCanTake(assessment, userId, roles);
 
     const questions = (assessment.questions as any[]) || [];
     const answerMap = new Map<string, string>();

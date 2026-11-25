@@ -1,63 +1,53 @@
-import {
-    Body,
-    Controller,
-    Delete,
-    Get,
-    HttpCode,
-    HttpStatus,
-    Param,
-    Patch,
-    Post,
-    UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { CourseAccessService } from '../access/course-access.service';
+import type { AuthRequest } from '../auth/auth-user';
+import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
+import { ReorderBodyDto } from '../common/common.dto';
+import { UserRole } from '../users/roles';
+import { CreateSectionDto, UpdateSectionDto } from './sections.dto';
 import { SectionsService } from './sections.service';
-import { CreateSectionDto, UpdateSectionDto, ReorderSectionsDto } from './sections.dto';
-import { AuthGuard } from 'src/auth/auth.guard';
-import { RolesGuard } from 'src/auth/roles.guard';
-import { Roles } from 'src/auth/roles.decorator';
-import { UserRole } from 'src/users/users.schema';
 
 @UseGuards(AuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN)
+@Roles(UserRole.ADMIN, UserRole.COORDINATOR, UserRole.INSTRUCTOR)
 @Controller('admin')
 export class SectionsController {
-    constructor(private readonly sectionsService: SectionsService) {}
+  constructor(
+    private readonly sectionsService: SectionsService,
+    private readonly access: CourseAccessService,
+  ) {}
 
-    // GET /admin/courses/:courseId/sections
-    @Get('courses/:courseId/sections')
-    @HttpCode(HttpStatus.OK)
-    findByCourse(@Param('courseId') courseId: string) {
-        return this.sectionsService.findByCourse(courseId);
-    }
+  @Get('courses/:courseId/sections')
+  async list(@Req() req: AuthRequest, @Param('courseId') courseId: string) {
+    await this.access.assertCourse(req.user, courseId);
+    return this.sectionsService.findByCourse(courseId);
+  }
 
-    // POST /admin/courses/:courseId/sections
-    @Post('courses/:courseId/sections')
-    @HttpCode(HttpStatus.CREATED)
-    create(@Param('courseId') courseId: string, @Body() dto: CreateSectionDto) {
-        return this.sectionsService.create(courseId, dto);
-    }
+  @Post('courses/:courseId/sections')
+  @HttpCode(HttpStatus.CREATED)
+  async create(@Req() req: AuthRequest, @Param('courseId') courseId: string, @Body() dto: CreateSectionDto) {
+    await this.access.assertCourse(req.user, courseId);
+    return this.sectionsService.create(courseId, dto);
+  }
 
-    // PATCH /admin/courses/:courseId/sections/reorder
-    @Patch('courses/:courseId/sections/reorder')
-    @HttpCode(HttpStatus.OK)
-    reorder(
-        @Param('courseId') courseId: string,
-        @Body() dto: ReorderSectionsDto,
-    ) {
-        return this.sectionsService.reorder(courseId, dto.items);
-    }
+  @Patch('courses/:courseId/sections/reorder')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async reorder(@Req() req: AuthRequest, @Param('courseId') courseId: string, @Body() dto: ReorderBodyDto) {
+    await this.access.assertCourse(req.user, courseId);
+    await this.sectionsService.reorder(courseId, dto.items);
+  }
 
-    // PATCH /admin/sections/:sectionId
-    @Patch('sections/:sectionId')
-    @HttpCode(HttpStatus.OK)
-    update(@Param('sectionId') sectionId: string, @Body() dto: UpdateSectionDto) {
-        return this.sectionsService.update(sectionId, dto);
-    }
+  @Patch('sections/:sectionId')
+  async update(@Req() req: AuthRequest, @Param('sectionId') sectionId: string, @Body() dto: UpdateSectionDto) {
+    await this.access.assertSection(req.user, sectionId);
+    return this.sectionsService.update(sectionId, dto);
+  }
 
-    // DELETE /admin/sections/:sectionId
-    @Delete('sections/:sectionId')
-    @HttpCode(HttpStatus.NO_CONTENT)
-    remove(@Param('sectionId') sectionId: string) {
-        return this.sectionsService.remove(sectionId);
-    }
+  @Delete('sections/:sectionId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async remove(@Req() req: AuthRequest, @Param('sectionId') sectionId: string) {
+    await this.access.assertSection(req.user, sectionId);
+    await this.sectionsService.remove(sectionId);
+  }
 }

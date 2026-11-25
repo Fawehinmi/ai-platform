@@ -1,39 +1,55 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types, Schema as MongooseSchema } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
 export type CourseDocument = HydratedDocument<Course>;
 
 @Schema({ timestamps: true })
 export class Course {
-    @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'LearnerLevel', required: true })
-    levelId: Types.ObjectId;
+  /** Difficulty (Beginner, Intermediate, Advanced). Stored as a learner level. */
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'LearnerLevel', required: true })
+  levelId: Types.ObjectId;
 
-    @Prop({ required: true, trim: true })
-    title: string;
+  @Prop({ required: true, trim: true })
+  title: string;
 
-    @Prop({ trim: true })
-    description?: string;
+  @Prop({ trim: true })
+  description?: string;
 
-    @Prop()
-    thumbnail?: string;
+  @Prop()
+  thumbnail?: string;
 
-    @Prop({ required: true, default: 1 })
-    order: number;
+  @Prop({ default: 1 })
+  order: number;
 
-    @Prop({ default: 0 })
-    price: number;
+  /** In naira. 0 means free. */
+  @Prop({ default: 0, min: 0 })
+  price: number;
 
-    @Prop({ default: false })
-    isPublished: boolean;
+  @Prop({ default: false })
+  isPublished: boolean;
 
-    /** Skills a learner must have mastered before enrolling */
-    @Prop({ type: [{ type: MongooseSchema.Types.ObjectId, ref: 'Skill' }], default: [] })
-    requiredSkills: Types.ObjectId[];
+  @Prop({ type: [{ type: MongooseSchema.Types.ObjectId, ref: 'Skill' }], default: [] })
+  requiredSkills: Types.ObjectId[];
 
-    /** Skills automatically granted to the learner on course completion */
-    @Prop({ type: [{ type: MongooseSchema.Types.ObjectId, ref: 'Skill' }], default: [] })
-    grantedSkills: Types.ObjectId[];
+  @Prop({ type: [{ type: MongooseSchema.Types.ObjectId, ref: 'Skill' }], default: [] })
+  grantedSkills: Types.ObjectId[];
+
+  /** The programme this course is part of. Empty for standalone short courses. */
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Programme', default: null })
+  programmeId?: Types.ObjectId | null;
+
+  /** The programme level (stage) this course sits in */
+  @Prop({ type: MongooseSchema.Types.ObjectId, default: null })
+  programmeLevelId?: Types.ObjectId | null;
+
+  @Prop({ type: [{ type: MongooseSchema.Types.ObjectId, ref: 'User' }], default: [] })
+  instructors: Types.ObjectId[];
+
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'User' })
+  createdBy?: Types.ObjectId;
 }
 
 export const CourseSchema = SchemaFactory.createForClass(Course);
-CourseSchema.index({ levelId: 1, order: 1 });
+CourseSchema.index({ isPublished: 1, order: 1 });
+CourseSchema.index({ programmeId: 1, programmeLevelId: 1 });
+CourseSchema.index({ instructors: 1 });
