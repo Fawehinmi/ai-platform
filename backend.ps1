@@ -210,7 +210,7 @@ export class DashboardsService {
       risk.set(userId, entry);
     };
 
-    const courseRows = [];
+    const courseRows: any[] = [];
     const learnerIds = new Set<string>();
     for (const course of courses.slice(0, 12) as any[]) {
       const book = await this.gradebook.forCourse(user, course._id.toString()).catch(() => null);
@@ -357,7 +357,7 @@ export class DashboardsService {
     ]);
 
     const cohorts = await this.cohortModel.find({ status: { $in: ['open', 'running'] } }).populate('programmeId', 'title').sort({ startDate: 1 }).lean().exec();
-    const cohortRows = [];
+    const cohortRows: any[] = [];
     for (const cohort of cohorts as any[]) {
       const [money] = await this.placeModel
         .aggregate([
