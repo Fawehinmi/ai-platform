@@ -12,7 +12,7 @@ import { Section } from '../sections/section.schema';
 import { SettingsService } from '../settings/settings.service';
 import { User } from '../users/users.schema';
 import { Enquiry, EnquiryDocument, EnquiryStatus } from './enquiry.schema';
-import { DEFAULT_SITE_CONTENT } from './site-content.defaults';
+import { DEFAULT_SITE_CONTENT, withoutRetiredWording } from './site-content.defaults';
 import { SiteContent, SiteContentDocument } from './site-content.schema';
 import { CreateEnquiryDto, ListEnquiriesQueryDto, UpdateEnquiryDto, UpdateSiteContentDto } from './website.dto';
 
@@ -41,7 +41,13 @@ export class WebsiteService {
   /** Fills itself with the starting drafts the first time it is read */
   async content() {
     const existing = await this.contentModel.findOne({ key: 'site' }).lean().exec();
-    if (existing) return existing;
+    if (existing) {
+      return {
+        ...existing,
+        hero: { ...existing.hero, intro: withoutRetiredWording(existing.hero?.intro ?? '') },
+        about: withoutRetiredWording(existing.about ?? ''),
+      };
+    }
     try {
       return (await this.contentModel.create({ key: 'site', ...DEFAULT_SITE_CONTENT })).toObject();
     } catch (error) {

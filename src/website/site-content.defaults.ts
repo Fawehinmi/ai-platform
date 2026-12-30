@@ -7,7 +7,7 @@ export const DEFAULT_SITE_CONTENT = {
   hero: {
     headline: 'From your first line of Python to your first machine learning model.',
     intro:
-      'Learn AI the practical way, online or at our lab in Lekki. A short placement test shows where you should start, live classes keep you moving, and you can pay in parts.',
+      'Learn AI the practical way. A short placement test shows where you should start, live classes keep you moving, and you can pay in parts.',
   },
   about: lines(
     '## Why AI-BBI exists',
@@ -22,11 +22,7 @@ export const DEFAULT_SITE_CONTENT = {
     '',
     '## Who is behind AI-BBI',
     '',
-    '[Write a few sentences about the founder and the team: who you are, what you have built or taught before, and why you started AI-BBI.]',
-    '',
-    '## Our lab',
-    '',
-    'Our lab in Lekki, Lagos is where cohort lab days and the robotics bootcamp take place. [Add what learners will find there: equipment, opening hours, how to get there.]'
+    '[Write a few sentences about the founder and the team: who you are, what you have built or taught before, and why you started AI-BBI.]'
   ),
   faqs: [
     { group: FaqGroup.FEES, question: 'Can I pay in instalments?', answer: 'Yes. Cohort fees can be paid in up to three parts. The first part confirms your place and is due within 14 days of your offer. Each later part has its own due date, and we remind you before it is due.' },
@@ -113,3 +109,23 @@ export const DEFAULT_SITE_CONTENT = {
     ),
   },
 };
+
+/** Starting wording that is no longer true. A database filled before it changed still holds it. */
+const RETIRED_WORDING: { from: string; to: string }[] = [
+  { from: 'Learn AI the practical way, online or at our lab in Lekki.', to: 'Learn AI the practical way.' },
+  {
+    from: lines(
+      '',
+      '',
+      '## Our lab',
+      '',
+      'Our lab in Lekki, Lagos is where cohort lab days and the robotics bootcamp take place. [Add what learners will find there: equipment, opening hours, how to get there.]'
+    ),
+    to: '',
+  },
+];
+
+/** Swaps retired starting wording for the current one. Anything an admin wrote stays as it is. */
+export function withoutRetiredWording(text: string): string {
+  return RETIRED_WORDING.reduce((current, { from, to }) => current.replace(from, to), text);
+}
