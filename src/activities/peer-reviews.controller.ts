@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Req, UseGuards } from '@nestjs/common';
 import type { AuthRequest } from '../auth/auth-user';
 import { AuthGuard } from '../auth/auth.guard';
+import { LearnerGuard } from '../auth/learner.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { UserRole } from '../users/roles';
@@ -8,7 +9,7 @@ import { CompletePeerReviewDto } from './peer-reviews.dto';
 import { PeerReviewsService } from './peer-reviews.service';
 
 /** Learners: review classmates' projects */
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, LearnerGuard)
 @Controller('peer-reviews')
 export class LearnerPeerReviewsController {
   constructor(private readonly reviews: PeerReviewsService) {}

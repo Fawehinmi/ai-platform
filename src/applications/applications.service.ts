@@ -16,6 +16,7 @@ import {
 import { addDays, PLACE_HOLDING_STATUSES, ProgrammeEnrollmentsService } from '../programme-enrollments/programme-enrollments.service';
 import { Programme } from '../programmes/programme.schema';
 import { SettingsService } from '../settings/settings.service';
+import { isStaff } from '../users/roles';
 import { User } from '../users/users.schema';
 import { Application, ApplicationDocument, ApplicationStatus, OPEN_APPLICATION_STATUSES } from './application.schema';
 import {
@@ -332,6 +333,11 @@ export class ApplicationsService {
     const admittable = [ApplicationStatus.PLACEMENT, ApplicationStatus.UNDER_REVIEW, ApplicationStatus.WAITLISTED, ApplicationStatus.OFFER_EXPIRED];
     if (!admittable.includes(application.status)) {
       throw new BadRequestException(`This application is ${application.status.replace('_', ' ')} and can't be admitted.`);
+    }
+
+    const applicant = await this.userModel.findById(application.userId).select('roles').lean().exec();
+    if (isStaff(applicant?.roles)) {
+      throw new BadRequestException("This person is now staff, and staff can't be admitted as learners.");
     }
 
     const cohort = await this.cohortModel.findById(application.cohortId).lean().exec();

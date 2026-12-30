@@ -1,11 +1,12 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post, Query, UseGuards, Request, BadRequestException } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
+import { LearnerGuard } from '../auth/learner.guard';
 import { PlacementQuestionsService } from './placement-questions.service';
 import type { EvaluateTestDto } from './learner-test.dto';
 import { EvaluateTestDtoZod } from './learner-test.dto';
 import { GetSkillQuizDtoZod, SubmitSkillPlacementDtoZod } from './skill-placement.dto';
 
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, LearnerGuard)
 @Controller('learner/placement-test')
 export class LearnerTestController {
     constructor(private readonly questionsService: PlacementQuestionsService) {}

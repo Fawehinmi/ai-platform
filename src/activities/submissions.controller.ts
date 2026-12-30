@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import type { AuthRequest } from '../auth/auth-user';
 import { AuthGuard } from '../auth/auth.guard';
+import { LearnerGuard } from '../auth/learner.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { UserRole } from '../users/roles';
@@ -8,7 +9,7 @@ import { GradeSubmissionDto, GradingQueueQueryDto, ReturnSubmissionDto, SignSubm
 import { SubmissionsService } from './submissions.service';
 
 /** Learners: hand in work */
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, LearnerGuard)
 @Controller('submissions')
 export class LearnerSubmissionsController {
   constructor(private readonly submissions: SubmissionsService) {}

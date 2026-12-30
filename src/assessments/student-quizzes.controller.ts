@@ -1,10 +1,11 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Req, UseGuards } from '@nestjs/common';
 import type { AuthRequest } from '../auth/auth-user';
 import { AuthGuard } from '../auth/auth.guard';
+import { LearnerGuard } from '../auth/learner.guard';
 import { SubmitQuizDto } from './assessments.dto';
 import { AssessmentsService } from './assessments.service';
 
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, LearnerGuard)
 @Controller('student/quizzes')
 export class StudentQuizzesController {
   constructor(private readonly assessmentsService: AssessmentsService) {}

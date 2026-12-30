@@ -1,8 +1,9 @@
 import { Controller, Get, HttpCode, HttpStatus, Req, UseGuards } from '@nestjs/common';
 import { RewardsService } from './rewards.service';
 import { AuthGuard } from '../auth/auth.guard';
+import { LearnerGuard } from '../auth/learner.guard';
 
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, LearnerGuard)
 @Controller('rewards')
 export class RewardsController {
     constructor(private readonly rewardsService: RewardsService) {}

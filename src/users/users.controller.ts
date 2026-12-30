@@ -1,6 +1,7 @@
 import { Controller, Get, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common';
 import type { AuthRequest } from '../auth/auth-user';
 import { AuthGuard } from '../auth/auth.guard';
+import { LearnerGuard } from '../auth/learner.guard';
 import { normalizeRoles, primaryRole } from './roles';
 import { UsersService } from './users.service';
 
@@ -60,6 +61,7 @@ export class UsersController {
 
   /** POST /users/me/onboarding-complete */
   @Post('me/onboarding-complete')
+  @UseGuards(LearnerGuard)
   @HttpCode(HttpStatus.OK)
   async completeOnboarding(@Req() req: AuthRequest) {
     await this.usersService.markOnboardingComplete(req.user.sub);
@@ -67,12 +69,14 @@ export class UsersController {
   }
 
   @Get('streak')
+  @UseGuards(LearnerGuard)
   @HttpCode(HttpStatus.OK)
   getStreak(@Req() req: AuthRequest) {
     return this.usersService.getDailyStreak(req.user.sub);
   }
 
   @Post('streak')
+  @UseGuards(LearnerGuard)
   @HttpCode(HttpStatus.OK)
   recordStreak(@Req() req: AuthRequest) {
     return this.usersService.recordDailyStreak(req.user.sub);

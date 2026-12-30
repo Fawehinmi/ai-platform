@@ -455,6 +455,7 @@ export class DiscussionsService {
         }
       }
       if (!moderator) {
+        if (staff) throw new ForbiddenException("You don't teach or coordinate this cohort.");
         const member = await this.programmeEnrollmentModel
           .exists({ userId: oid(user.sub), cohortId: oid(cohortId), track: ProgrammeTrack.COHORT, status: { $in: COHORT_MEMBER } })
           .exec();
@@ -482,6 +483,7 @@ export class DiscussionsService {
         moderator = false;
       }
     }
+    if (!moderator && staff) throw new ForbiddenException("You don't teach this course.");
     if (!moderator && !(await this.learnerAccess.check(user.sub, courseId)).allowed) {
       throw new ForbiddenException('Enroll in this course to join its discussion.');
     }

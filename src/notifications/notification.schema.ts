@@ -38,6 +38,9 @@ export const NOTIFICATION_TYPES = {
 
 export type NotificationType = keyof typeof NOTIFICATION_TYPES;
 
+/** Only sent to learners. Staff who studied here before get no more class, deadline or payment messages. */
+export const LEARNER_ONLY_TYPES: readonly NotificationType[] = ['deadline_soon', 'class_scheduled', 'class_changed', 'class_cancelled', 'payment_due'];
+
 const RETENTION_DAYS = 180;
 
 @Schema({ timestamps: { createdAt: true, updatedAt: false } })

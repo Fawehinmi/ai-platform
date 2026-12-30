@@ -3,9 +3,10 @@ import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { MailService } from '../mailer/mail.service';
+import { STAFF_ROLES } from '../users/roles';
 import { User } from '../users/users.schema';
 import { NotificationPreference, NotificationPreferenceDocument } from './notification-preference.schema';
-import { Notification, NotificationCategory, NotificationDocument, NOTIFICATION_TYPES, NotificationType } from './notification.schema';
+import { LEARNER_ONLY_TYPES, Notification, NotificationCategory, NotificationDocument, NOTIFICATION_TYPES, NotificationType } from './notification.schema';
 import { UpdatePreferencesDto } from './notifications.dto';
 
 const oid = (id: string | Types.ObjectId) => new Types.ObjectId(id);
@@ -55,7 +56,12 @@ export class NotificationsService {
 
   /** Adds an in-app notification for each person, and emails those who want it. Emails go out in the background. */
   async notify(input: NotifyInput): Promise<number> {
-    const ids = [...new Set(input.userIds.map((id) => id.toString()))].map(oid);
+    let ids = [...new Set(input.userIds.map((id) => id.toString()))].map(oid);
+    if (ids.length && LEARNER_ONLY_TYPES.includes(input.type)) {
+      const staff = await this.userModel.find({ _id: { $in: ids }, roles: { $in: STAFF_ROLES } }).distinct('_id').exec();
+      const staffIds = new Set(staff.map(String));
+      ids = ids.filter((id) => !staffIds.has(id.toString()));
+    }
     if (!ids.length) return 0;
     const category = NOTIFICATION_TYPES[input.type] ?? NotificationCategory.GENERAL;
 

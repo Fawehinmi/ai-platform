@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import type { AuthRequest } from '../auth/auth-user';
 import { AuthGuard } from '../auth/auth.guard';
+import { LearnerGuard } from '../auth/learner.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { UserRole } from '../users/roles';
@@ -153,18 +154,20 @@ export class LearnerActivitiesController {
   }
 
   @Get(':id')
+  @UseGuards(LearnerGuard)
   detail(@Req() req: AuthRequest, @Param('id') id: string) {
     return this.attempts.detail(req.user.sub, req.user.roles, id);
   }
 
   @Post(':id/attempts')
+  @UseGuards(LearnerGuard)
   @HttpCode(HttpStatus.OK)
   start(@Req() req: AuthRequest, @Param('id') id: string) {
     return this.attempts.start(req.user.sub, req.user.roles, id);
   }
 }
 
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, LearnerGuard)
 @Controller('activity-attempts')
 export class LearnerAttemptsController {
   constructor(private readonly attempts: AttemptsService) {}

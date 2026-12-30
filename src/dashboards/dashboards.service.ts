@@ -19,6 +19,7 @@ import { DiscussionThread } from '../discussions/discussion-thread.schema';
 import { Enrollment } from '../enrollments/enrollment.schema';
 import { Lesson } from '../lessons/lesson.schema';
 import { ProgrammeEnrollment } from '../programme-enrollments/programme-enrollment.schema';
+import { LEARNER_FILTER } from '../users/roles';
 import { User } from '../users/users.schema';
 
 const oid = (id: string | Types.ObjectId) => new Types.ObjectId(id);
@@ -317,9 +318,9 @@ export class DashboardsService {
     )[0];
 
     const [students, newStudents, activeStudents, places, applications, certificates, certificatesThisMonth, enquiries, markingWork, markingAnswers, reports, endingSoon] = await Promise.all([
-      this.userModel.countDocuments({ roles: 'STUDENT' }).exec(),
-      this.userModel.countDocuments({ roles: 'STUDENT', createdAt: { $gte: monthStart } }).exec(),
-      this.userModel.countDocuments({ roles: 'STUDENT', lastLogin: { $gte: new Date(now.getTime() - 30 * DAY) } }).exec(),
+      this.userModel.countDocuments({ roles: LEARNER_FILTER }).exec(),
+      this.userModel.countDocuments({ roles: LEARNER_FILTER, createdAt: { $gte: monthStart } }).exec(),
+      this.userModel.countDocuments({ roles: LEARNER_FILTER, lastLogin: { $gte: new Date(now.getTime() - 30 * DAY) } }).exec(),
       this.placeModel.aggregate([{ $match: { status: { $in: ['active', 'payment_overdue'] } } }, { $group: { _id: '$track', count: { $sum: 1 } } }]).exec(),
       this.applicationModel.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]).exec(),
       this.certificateModel.countDocuments({ status: 'valid' }).exec(),

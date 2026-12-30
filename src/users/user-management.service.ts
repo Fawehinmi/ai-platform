@@ -7,7 +7,7 @@ import { CountersService } from '../counters/counters.service';
 import { MailService } from '../mailer/mail.service';
 import { SettingsService } from '../settings/settings.service';
 import { AccountAccessService } from './account-access.service';
-import { normalizeRoles, PRIVILEGED_ROLES, ROLE_LABELS, UserRole } from './roles';
+import { LEARNER_FILTER, normalizeRoles, PRIVILEGED_ROLES, ROLE_LABELS, STAFF_ROLES, UserRole } from './roles';
 import { InviteUserDto, ListUsersQueryDto, UpdateUserProfileDto } from './user-management.dto';
 import { User, UserDocument } from './users.schema';
 
@@ -54,11 +54,11 @@ export class UserManagementService {
       const pattern = new RegExp(escapeRegex(query.search.trim()), 'i');
       filter.$or = [{ email: pattern }, { firstName: pattern }, { lastName: pattern }, { studentId: pattern }];
     }
-    if (query.role) filter.roles = query.role;
+    if (query.role) filter.roles = query.role === UserRole.STUDENT ? LEARNER_FILTER : query.role;
     if (query.status === 'active') filter.isActive = { $ne: false };
     if (query.status === 'inactive') filter.isActive = false;
 
-    const [users, total, roleCounts] = await Promise.all([
+    const [users, total, staffCounts, learnerCount] = await Promise.all([
       this.userModel
         .find(filter as any)
         .select(SUMMARY_FIELDS)
@@ -68,7 +68,14 @@ export class UserManagementService {
         .lean()
         .exec(),
       this.userModel.countDocuments(filter as any).exec(),
-      this.userModel.aggregate<{ _id: string; count: number }>([{ $unwind: '$roles' }, { $group: { _id: '$roles', count: { $sum: 1 } } }]).exec(),
+      this.userModel
+        .aggregate<{ _id: string; count: number }>([
+          { $unwind: '$roles' },
+          { $group: { _id: '$roles', count: { $sum: 1 } } },
+          { $match: { _id: { $in: [...STAFF_ROLES] } } },
+        ])
+        .exec(),
+      this.userModel.countDocuments({ roles: LEARNER_FILTER } as any).exec(),
     ]);
 
     return {
@@ -76,7 +83,10 @@ export class UserManagementService {
       total,
       page,
       limit,
-      roleCounts: Object.fromEntries(roleCounts.map((entry) => [entry._id, entry.count])),
+      roleCounts: {
+        ...Object.fromEntries(staffCounts.map((entry) => [entry._id, entry.count])),
+        [UserRole.STUDENT]: learnerCount,
+      },
     };
   }
 
@@ -111,7 +121,7 @@ export class UserManagementService {
     };
   }
 
-  /** Adds staff, or gives an existing account more roles, and emails them. */
+  /** Adds staff, or gives an existing account more roles, and emails them. A learner invited as staff stops being a learner. */
   async invite(actor: AuthUser, dto: InviteUserDto) {
     const roles = normalizeRoles(dto.roles);
     this.assertCanChangePrivileged(actor, roles, []);

@@ -2,8 +2,9 @@ import { Controller, Get, HttpCode, HttpStatus, Param, Req, UseGuards } from '@n
 import { RecommendationsService } from './recommendations.service';
 import { EligibilityService } from '../eligibility/eligibility.service';
 import { AuthGuard } from '../auth/auth.guard';
+import { LearnerGuard } from '../auth/learner.guard';
 
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, LearnerGuard)
 @Controller('learner/courses')
 export class RecommendationsController {
     constructor(

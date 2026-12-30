@@ -30,10 +30,24 @@ const RANK: Record<UserRole, number> = {
 
 const VALID_ROLES = new Set<string>(Object.values(UserRole));
 
-/** Valid, unique roles, highest first. Falls back to the old single role, then to STUDENT. */
+/** True for anyone who works in the staff area */
+export function isStaff(roles?: readonly string[] | null): boolean {
+  return STAFF_ROLES.some((role) => roles?.includes(role));
+}
+
+/** Database filter for learners. Older accounts may still store a staff role next to STUDENT; those are staff. */
+export const LEARNER_FILTER = { $eq: UserRole.STUDENT, $nin: STAFF_ROLES };
+
+/**
+ * Valid, unique roles, highest first. Falls back to the old single role, then to STUDENT.
+ * A staff account is never a learner too, so STUDENT is dropped when there is a staff role.
+ */
 export function normalizeRoles(roles?: readonly string[] | null, fallback?: string | null): UserRole[] {
   const unique = Array.from(new Set((roles ?? []).filter((role): role is UserRole => VALID_ROLES.has(role))));
-  if (unique.length > 0) return unique.sort((a, b) => RANK[b] - RANK[a]);
+  if (unique.length > 0) {
+    const kept = isStaff(unique) ? unique.filter((role) => role !== UserRole.STUDENT) : unique;
+    return kept.sort((a, b) => RANK[b] - RANK[a]);
+  }
   if (fallback && VALID_ROLES.has(fallback)) return [fallback as UserRole];
   return [UserRole.STUDENT];
 }

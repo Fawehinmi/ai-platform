@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post
 import { Throttle } from '@nestjs/throttler';
 import type { AuthRequest } from '../auth/auth-user';
 import { AuthGuard } from '../auth/auth.guard';
+import { LearnerGuard } from '../auth/learner.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { UserRole } from '../users/roles';
@@ -72,7 +73,7 @@ export class AdminClassSessionsController {
 }
 
 /** Learners: their schedule, check-in and attendance */
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, LearnerGuard)
 @Controller('class-sessions')
 export class LearnerClassSessionsController {
   constructor(private readonly sessions: ClassSessionsService) {}

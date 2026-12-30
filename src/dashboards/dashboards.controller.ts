@@ -1,12 +1,13 @@
 import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
 import type { AuthRequest } from '../auth/auth-user';
 import { AuthGuard } from '../auth/auth.guard';
+import { LearnerGuard } from '../auth/learner.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { UserRole } from '../users/roles';
 import { DashboardsService } from './dashboards.service';
 
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, LearnerGuard)
 @Controller('dashboard')
 export class LearnerDashboardController {
   constructor(private readonly dashboards: DashboardsService) {}

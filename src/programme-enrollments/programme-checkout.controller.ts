@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Req, UseGuard
 import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
 import type { AuthRequest } from '../auth/auth-user';
 import { AuthGuard } from '../auth/auth.guard';
+import { LearnerGuard } from '../auth/learner.guard';
 import { ProgrammeCheckoutService } from './programme-checkout.service';
 import { ProgrammeEnrollmentsService } from './programme-enrollments.service';
 
@@ -10,7 +11,7 @@ export class VerifyPaymentDto {
   reference: string;
 }
 
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, LearnerGuard)
 @Controller('programme-enrollments')
 export class ProgrammeCheckoutController {
   constructor(
