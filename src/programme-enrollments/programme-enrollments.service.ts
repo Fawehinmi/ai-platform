@@ -145,6 +145,18 @@ export class ProgrammeEnrollmentsService {
     return overdue ? ProgrammeEnrollmentStatus.PAYMENT_OVERDUE : ProgrammeEnrollmentStatus.ACTIVE;
   }
 
+  /**
+   * Whether this enrollment opens the programme's courses right now. Completing the programme
+   * doesn't end access: it runs to the same end date as before.
+   */
+  givesCourseAccess(enrollment: StatusSource, now = new Date()): boolean {
+    const status = this.effectiveStatus(enrollment, now);
+    if (status === ProgrammeEnrollmentStatus.COMPLETED) {
+      return !enrollment.accessExpiresAt || new Date(enrollment.accessExpiresAt) >= now;
+    }
+    return status === ProgrammeEnrollmentStatus.ACTIVE;
+  }
+
   /** Records a paid instalment. The first payment activates the enrollment. Safe to call twice. */
   async markInstalmentPaid(
     enrollmentId: string | Types.ObjectId,

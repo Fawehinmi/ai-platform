@@ -19,7 +19,8 @@ export interface CourseAccessResult {
 /**
  * A learner can open a course when they:
  * - bought it or enrolled in it for free, or
- * - have an active programme enrollment for the programme the course belongs to.
+ * - have an active or completed programme enrollment for the programme the course belongs to,
+ *   and its access period hasn't ended.
  * Programme students get a course enrollment (for progress) the first time they open the course.
  */
 @Injectable()
@@ -48,18 +49,20 @@ export class LearnerAccessService {
         .find({
           userId: oid(userId),
           programmeId: course.programmeId,
-          status: { $in: [ProgrammeEnrollmentStatus.ACTIVE, ProgrammeEnrollmentStatus.PAYMENT_OVERDUE] },
+          status: {
+            $in: [ProgrammeEnrollmentStatus.ACTIVE, ProgrammeEnrollmentStatus.PAYMENT_OVERDUE, ProgrammeEnrollmentStatus.COMPLETED],
+          },
         })
         .lean()
         .exec();
-      const active = candidates.find(
-        (candidate: any) => this.programmeEnrollments.effectiveStatus(candidate) === ProgrammeEnrollmentStatus.ACTIVE,
-      );
-      if (active) {
-        let ensured = enrollment ?? (await this.createProgrammeCourseEnrollment(userId, courseId, active._id));
+      const open = candidates.filter((candidate: any) => this.programmeEnrollments.givesCourseAccess(candidate));
+      // A place they are still studying in comes before one they have completed
+      const current = open.find((candidate: any) => candidate.status !== ProgrammeEnrollmentStatus.COMPLETED) ?? open[0];
+      if (current) {
+        let ensured = enrollment ?? (await this.createProgrammeCourseEnrollment(userId, courseId, current._id));
         // Keep the link pointing at the current programme enrollment (e.g. after upgrading to a cohort)
-        if (ensured.programmeEnrollmentId?.toString() !== active._id.toString()) {
-          ensured.programmeEnrollmentId = active._id;
+        if (ensured.programmeEnrollmentId?.toString() !== current._id.toString()) {
+          ensured.programmeEnrollmentId = current._id;
           ensured = await ensured.save();
         }
         return { allowed: true, enrollment: ensured };
