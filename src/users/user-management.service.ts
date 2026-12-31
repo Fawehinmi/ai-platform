@@ -7,7 +7,7 @@ import { CountersService } from '../counters/counters.service';
 import { MailService } from '../mailer/mail.service';
 import { SettingsService } from '../settings/settings.service';
 import { AccountAccessService } from './account-access.service';
-import { LEARNER_FILTER, normalizeRoles, PRIVILEGED_ROLES, ROLE_LABELS, STAFF_ROLES, UserRole } from './roles';
+import { isStaff, LEARNER_FILTER, normalizeRoles, PRIVILEGED_ROLES, ROLE_LABELS, STAFF_ROLES, UserRole } from './roles';
 import { InviteUserDto, ListUsersQueryDto, UpdateUserProfileDto } from './user-management.dto';
 import { User, UserDocument } from './users.schema';
 
@@ -121,7 +121,7 @@ export class UserManagementService {
     };
   }
 
-  /** Adds staff, or gives an existing account more roles, and emails them. A learner invited as staff stops being a learner. */
+  /** Adds staff, or gives an existing account more roles, and emails them. A learner's email is refused: staff need a separate one. */
   async invite(actor: AuthUser, dto: InviteUserDto) {
     const roles = normalizeRoles(dto.roles);
     this.assertCanChangePrivileged(actor, roles, []);
@@ -135,6 +135,7 @@ export class UserManagementService {
       if (existing.roles.includes(UserRole.SUPER_ADMIN) && !this.isSuperAdmin(actor)) {
         throw new ForbiddenException("Only a super admin can change a super admin's roles.");
       }
+      this.assertSeparateStaffEmail(normalizeRoles(existing.roles, existing.role), roles);
       const merged = normalizeRoles([...existing.roles, ...roles]);
       this.assertCanChangePrivileged(actor, merged, existing.roles);
       existing.roles = merged;
@@ -182,6 +183,7 @@ export class UserManagementService {
       throw new ForbiddenException("Only a super admin can change a super admin's roles.");
     }
     this.assertCanChangePrivileged(actor, next, current);
+    this.assertSeparateStaffEmail(current, next);
 
     if (current.includes(UserRole.SUPER_ADMIN) && !next.includes(UserRole.SUPER_ADMIN)) {
       if (user._id.toString() === actor.sub) {
@@ -244,6 +246,13 @@ export class UserManagementService {
 
   private isSuperAdmin(actor: AuthUser): boolean {
     return actor.roles.includes(UserRole.SUPER_ADMIN);
+  }
+
+  /** Staff and learners use separate accounts, so a learner's account can't be given staff roles. */
+  private assertSeparateStaffEmail(current: UserRole[], next: UserRole[]) {
+    if (!isStaff(current) && isStaff(next)) {
+      throw new BadRequestException('This email belongs to a learner account. Staff need a separate email.');
+    }
   }
 
   /** Giving or removing admin or super admin access needs a super admin. */
